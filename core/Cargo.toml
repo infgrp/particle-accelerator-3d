@@ -1,0 +1,14 @@
+[package]
+name = "accel_core"
+version = "0.1.0"
+edition = "2021"
+description = "입자가속기 연산 코어 — 상대론적 로렌츠 힘(Boris), RF 가속, 싱크로트론 복사, 검출기 나선 궤적"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
