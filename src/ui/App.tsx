@@ -5,6 +5,7 @@ import type { Stats } from "../sim/accelerator";
 import { MACHINES, type MachineId } from "../sim/geometry";
 import { rampChart, massChart, zChart, etaPhiChart, feynChart, decayChart } from "./charts";
 import type { EndView } from "../babylon/endView";
+import { CloudChamber, type ChamberView } from "./chamber";
 
 const qs = new URLSearchParams(location.search);
 
@@ -55,6 +56,18 @@ export function App() {
   const [panelOpen, setPanelOpen] = useState(!qs.has("clean"));
   const [chartOpen, setChartOpen] = useState(!qs.has("clean"));
   const [endApi, setEndApi] = useState("");
+  const chamberCv = useRef<HTMLCanvasElement>(null);
+  const chamberRef = useRef<CloudChamber | null>(null);
+  const [chamberOn, setChamberOn] = useState(!qs.has("clean") || qs.has("chamber"));
+  const chamberOnRef = useRef(chamberOn);
+  chamberOnRef.current = chamberOn;
+  const [chamberEv, setChamberEv] = useState<EventRecord | null>(null);
+  const [chView, setChView] = useState<ChamberView>(qs.get("chview") === "end" ? "end" : "side");
+  const [chLabels, setChLabels] = useState(true);
+  const [chBig, setChBig] = useState(qs.has("chbig"));
+  const [chHold, setChHold] = useState(false);
+  const chHoldRef = useRef(false);
+  chHoldRef.current = chHold;
   const [, force] = useState(0);
 
   // 엔진 시작
@@ -65,15 +78,22 @@ export function App() {
     (window as unknown as { __eng: Engine }).__eng = eng;
     if (qs.has("sim")) eng.simFixed = Number(qs.get("sim")) || 1 / 30;
     let raf = 0;
+    let last = performance.now();
     const loop = () => {
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
       eng.frame();
+      if (chamberOnRef.current) chamberRef.current?.frame(dt);
       endViewRef.current?.update(eng.acc, 0, 1 / 60);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     eng.onEvent = (e) => {
       setLastEv(e);
-      setToast(e);
+      if (chamberOnRef.current) {
+        if (!chHoldRef.current) setChamberEv(e);
+      } else setToast(e);
     };
     eng
       .init(setStatus)
@@ -181,6 +201,23 @@ export function App() {
     };
   }, [tab]);
 
+  // 안개상자 사진: 캔버스가 생기면 만들고, 사건·보기가 바뀌면 다시 찍는다
+  useEffect(() => {
+    if (!chamberEv || !chamberCv.current) return;
+    let ch = chamberRef.current;
+    if (!ch || (ch as unknown as { canvas: HTMLCanvasElement }).canvas !== chamberCv.current) {
+      ch = new CloudChamber(chamberCv.current);
+      chamberRef.current = ch;
+      (window as unknown as { __chamber: CloudChamber }).__chamber = ch;
+    }
+    ch.view = chView;
+    ch.showLabels = chLabels;
+    ch.show(chamberEv);
+  }, [chamberEv, chView]);
+  useEffect(() => {
+    if (chamberRef.current) chamberRef.current.showLabels = chLabels;
+  }, [chLabels]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 7000);
@@ -232,6 +269,15 @@ export function App() {
         <div className="toggles">
           <button onClick={() => setPanelOpen((v) => !v)}>{panelOpen ? "수치 숨기기" : "수치 보기"}</button>
           <button onClick={() => setChartOpen((v) => !v)}>{chartOpen ? "그래프 숨기기" : "그래프 보기"}</button>
+          <button
+            className={chamberOn ? "on" : ""}
+            onClick={() => {
+              setChamberOn((v) => !v);
+              if (!chamberOn && lastEv) setChamberEv(lastEv);
+            }}
+          >
+            안개상자
+          </button>
         </div>
       </header>
 
@@ -345,6 +391,54 @@ export function App() {
             </div>
           </div>
         </section>
+      )}
+
+      {chamberOn && chamberEv && (
+        <div className={"glass chamber" + (chBig ? " big" : "")}>
+          <div className="chhead">
+            <b>
+              충돌 #{chamberEv.n} · {chamberEv.procLabel}
+            </b>
+            <div className="chbtn">
+              <button className={chView === "side" ? "on" : ""} onClick={() => setChView("side")} title="빔이 왼쪽·오른쪽에서 들어와 가운데서 부딪히는 모습">
+                옆에서
+              </button>
+              <button className={chView === "end" ? "on" : ""} onClick={() => setChView("end")} title="빔 방향으로 본 모습 (자기장이 빔과 나란한 실제 검출기와 같다)">
+                빔 방향
+              </button>
+              <button className={chLabels ? "on" : ""} onClick={() => setChLabels((v) => !v)}>
+                이름표
+              </button>
+              <button className={chHold ? "on" : ""} onClick={() => setChHold((v) => !v)} title="다음 충돌이 와도 이 사진을 그대로 둔다">
+                고정
+              </button>
+              <button onClick={() => chamberRef.current?.show(chamberEv)} title="같은 사건을 다시 찍는다 (산란·δ선은 매번 조금 다르다)">
+                다시
+              </button>
+              <button onClick={() => setChBig((v) => !v)}>{chBig ? "작게" : "크게"}</button>
+              <button onClick={() => setChamberOn(false)} aria-label="닫기">
+                ×
+              </button>
+            </div>
+          </div>
+          <canvas ref={chamberCv} className="chcv" />
+          <div className="chcap">
+            {chamberEv.channel && <span>붕괴 갈래: {chamberEv.channel} · </span>}
+            {chamberEv.invisible ? (
+              <span>중성미자 쌍은 상자 안에서도 흔적을 남기지 않는다.</span>
+            ) : (
+              <span>
+                대전 비적 {chamberEv.nTracks}개 · ΣE_T {chamberEv.sumEt.toFixed(0)} GeV
+                {chamberEv.masses.mll ? ` · m(ℓℓ) ${chamberEv.masses.mll.toFixed(1)} GeV` : ""}
+                {chamberEv.masses.myy ? ` · m(γγ) ${chamberEv.masses.myy.toFixed(1)} GeV` : ""}
+                {chamberEv.masses.m4l ? ` · m(4ℓ) ${chamberEv.masses.m4l.toFixed(1)} GeV` : ""}
+              </span>
+            )}
+            <small>
+              액체 수소 거품상자를 흉내 낸 사진: 자기장 3 T 속에서 양전하는 시계 방향, 음전하는 반대로 휜다. 느린 입자일수록 작게 감기고 굵다(이온화 ∝ 1/β²). 작은 소용돌이는 δ선(튕겨 나온 전자), V 자는 광자가 바꾼 전자쌍(보기 쉽게 변환 거리를 줄였다), 꺾임은 π·K 붕괴, 별 모양은 핵 충돌. 크기는 실제 검출기보다 훨씬 작게(가로 3 m) 줄였다.
+            </small>
+          </div>
+        </div>
       )}
 
       {toast && (

@@ -368,3 +368,68 @@ canvas.end {
     max-width: calc(100vw - 24px);
   }
 }
+
+/* 안개상자 사진 */
+.chamber {
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 640px));
+  min-width: 380px;
+  padding: 8px 10px 9px;
+  z-index: 5;
+  animation: pop 0.35s ease;
+}
+.chamber.big {
+  width: min(1000px, 96vw);
+  z-index: 8;
+}
+.chhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.chhead b {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: #ffd2a0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chbtn {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.chbtn button {
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+.chcv {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  border-radius: 8px;
+  background: #050506;
+}
+.chcap {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.chcap small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--dim);
+}
+@media (max-width: 1100px) {
+  .chamber {
+    width: calc(100vw - 24px);
+    min-width: 0;
+  }
+}

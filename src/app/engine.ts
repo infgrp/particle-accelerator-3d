@@ -1,4 +1,4 @@
-﻿// 엔진: three.js 장면 + 물리 워커 + 충돌 연출을 한데 묶는다 (React UI 는 snapshot 만 읽는다)
+// 엔진: three.js 장면 + 물리 워커 + 충돌 연출을 한데 묶는다 (React UI 는 snapshot 만 읽는다)
 import * as THREE from "three";
 import { World } from "../scene/world";
 import { MachineScene, at, type Label } from "../scene/machine";
@@ -30,6 +30,9 @@ export interface EventRecord {
   rs: number;
   towers: { eta: number; phi: number; E: number; em: boolean }[];
   feyn: string;
+  /** 최종 입자 (화면 좌표: x = 빔 축, y = 위, z = 가로) — 안개상자 사진용 */
+  parts: { pdg: number; q: number; m: number; kind: string; p: [number, number, number]; E: number }[];
+  machine: string;
 }
 
 export interface ShotDef {
@@ -441,6 +444,8 @@ export class Engine {
       rs: pick.raw.rs,
       towers,
       feyn: PROC_FEYN[pick.procKey] ?? "",
+      parts: ev.particles.map((q) => ({ pdg: q.pdg, q: q.q, m: q.m, kind: q.kind, p: [q.p.x, q.p.y, q.p.z] as [number, number, number], E: q.E })),
+      machine: this.acc.params.machine,
     };
     this.eventLog.unshift(rec);
     if (this.eventLog.length > 30) this.eventLog.pop();
