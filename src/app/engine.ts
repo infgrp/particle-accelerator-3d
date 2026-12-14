@@ -475,8 +475,15 @@ export class Engine {
     this.machine.roof.value = high ? 2.3 : 99;
     this.machine.cavernTop.visible = !high;
     this.aerial.visible = high;
+    // 검출기 동굴 안은 자체 투광등이 있으므로 카메라 조명을 끈다 (가까운 면이 하얗게 타는 것 방지)
+    if (Math.abs(cam.position.x) < 15 && Math.abs(cam.position.z - IP.z) < 11) W.camLight.intensity = 0;
     this.orbitLine.visible = high;
     this.beam.update(cam, h, true);
+    if (cam.position.distanceTo(IP) < 14) {
+      // 충돌점 가까이: 다발 빛무리·점광원이 화면을 하얗게 덮지 않게
+      this.beam.glows.forEach((g) => (g.visible = false));
+      this.beam.lights.forEach((l) => (l.intensity = 0));
+    }
     this.machine.update(this.clock, this.acc.phase);
     this.sparks.update(dt, cam, h);
     this.detector.update(dt);

@@ -156,13 +156,13 @@ export class DetectorView {
       return m;
     };
     // 규소 비적 검출기 (픽셀 + 띠)
-    const si = new THREE.MeshStandardMaterial({ color: 0x8fa9c8, metalness: 0.6, roughness: 0.35, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const si = new THREE.MeshStandardMaterial({ color: 0x6f8fb8, metalness: 0, roughness: 0.75, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 0.3 });
     for (const r of [0.04, 0.07, 0.11, 0.16, 0.25, 0.34, 0.43, 0.52, 0.61, 0.7, 0.82, 0.94, 1.06]) {
       const [a, b] = hx(r < 0.2 ? 0.6 : 2.7);
       this.group.add(new THREE.Mesh(extrude(keep(r, 40), a, b, 0.5), si));
     }
     // 체렌코프 (에어로젤 + 광검출 면)
-    const aero = new THREE.MeshPhysicalMaterial({ color: 0x9fd0ff, transmission: 0.6, roughness: 0.6, thickness: 0.03, ior: N_AEROGEL, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    const aero = new THREE.MeshStandardMaterial({ color: 0x9fd0ff, roughness: 0.8, metalness: 0, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.3 });
     shell(1.13, 1.17, 2.75, aero);
     const pmt = new THREE.MeshStandardMaterial({ color: 0x1b2433, metalness: 0.5, roughness: 0.4, side: THREE.DoubleSide });
     shell(1.22, 1.24, 2.75, pmt);
@@ -170,7 +170,7 @@ export class DetectorView {
     const nPhi = 96,
       nX = 36;
     const cryGeo = new THREE.BoxGeometry(0.16, 0.24, 0.07);
-    const cryMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e2a0, roughness: 0.15, metalness: 0, transmission: 0.35, thickness: 0.2, ior: 2.2, transparent: true, opacity: 0.9 });
+    const cryMat = new THREE.MeshStandardMaterial({ color: 0xd9c98e, roughness: 0.5, metalness: 0, envMapIntensity: 0.45 });
     const mats: THREE.Matrix4[] = [];
     for (let i = 0; i < nPhi; i++) {
       const a = (2 * Math.PI * i) / nPhi;
@@ -190,7 +190,7 @@ export class DetectorView {
     mats.forEach((m4, i) => this.ecalMesh!.setMatrixAt(i, m4));
     this.group.add(this.ecalMesh);
     // 하드론 열량계: 황동 흡수판 + 섬광체 층
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc8a15a, metalness: 0.9, roughness: 0.38, side: THREE.DoubleSide });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb8924f, metalness: 0.8, roughness: 0.6, side: THREE.DoubleSide });
     const scint = new THREE.MeshStandardMaterial({ color: 0x3a6fd8, roughness: 0.5, emissive: 0x0a1a40, side: THREE.DoubleSide });
     for (let k = 0; k < 7; k++) {
       const r0 = 1.8 + k * 0.155;
@@ -378,7 +378,7 @@ export class DetectorView {
         const d = end.clone().normalize();
         this.pending.push({ t: 0.05, fn: () => this.sparks.burst(IP.clone(), d, 40, 2.2, 0.12, 5, 1.6) });
       }
-    this.pending.push({ t: 0.0, fn: () => (this.flash.intensity = 120) });
+    this.pending.push({ t: 0.0, fn: () => (this.flash.intensity = 35) });
   }
 
   private cherenkov(p: THREE.Vector3, dir: THREE.Vector3, th: number, pmag: number) {
