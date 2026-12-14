@@ -5,7 +5,7 @@ import type { Stats } from "../sim/accelerator";
 import { MACHINES, type MachineId } from "../sim/geometry";
 import { rampChart, massChart, zChart, etaPhiChart, feynChart, decayChart } from "./charts";
 import type { EndView } from "../babylon/endView";
-import { CloudChamber, type ChamberView } from "./chamber";
+import { CloudChamber, COLORS as CH_COLORS, type ChamberView } from "./chamber";
 
 const qs = new URLSearchParams(location.search);
 
@@ -238,6 +238,16 @@ export function App() {
     setShot(id);
     eng?.goShot(id);
   };
+  // ⚡ 충돌: 멀리 있으면 먼저 충돌점 가까이로 날아간 뒤 일으킨다
+  const fire = () => {
+    if (!eng) return;
+    if (!eng.nearIP) {
+      go("ip");
+      setTimeout(() => eng.triggerEvent(), 2300);
+    } else eng.triggerEvent();
+    force((x) => x + 1);
+  };
+  const evState = eng?.eventState ?? "idle";
 
   // "실제라면" 환산
   const realTurn = st ? 1 / Math.max(st.fRevReal, 1e-9) : 0;
@@ -360,8 +370,12 @@ export function App() {
             {s.name}
           </button>
         ))}
-        <button className="fire" onClick={() => eng?.triggerEvent()}>
-          ⚡ 충돌
+        <button
+          className={"fire" + (evState !== "idle" ? " busy" : "")}
+          onClick={fire}
+          title="지금 두 빔을 충돌시켜 사건 하나를 만든다. 멀리 있으면 충돌점 가까이로 먼저 날아간다. 앞 충돌이 끝나지 않았으면 끝나자마자 일으킨다."
+        >
+          {evState === "queued" ? "⚡ 다음 충돌 대기" : evState === "busy" ? "⚡ 충돌 중…" : "⚡ 충돌"}
         </button>
       </nav>
 
@@ -422,6 +436,15 @@ export function App() {
             </div>
           </div>
           <canvas ref={chamberCv} className="chcv" />
+          <div className="chleg">
+            {CH_COLORS.filter((c) => c.key !== "beam" || chView === "side").map((c) => (
+              <span key={c.key}>
+                <i style={{ background: c.col }} />
+                {c.name}
+              </span>
+            ))}
+            <span className="dim">γ·중성자·중성미자는 흔적 없음</span>
+          </div>
           <div className="chcap">
             {chamberEv.channel && <span>붕괴 갈래: {chamberEv.channel} · </span>}
             {chamberEv.invisible ? (
@@ -435,7 +458,7 @@ export function App() {
               </span>
             )}
             <small>
-              액체 수소 거품상자를 흉내 낸 사진: 자기장 3 T 속에서 양전하는 시계 방향, 음전하는 반대로 휜다. 느린 입자일수록 작게 감기고 굵다(이온화 ∝ 1/β²). 작은 소용돌이는 δ선(튕겨 나온 전자), V 자는 광자가 바꾼 전자쌍(보기 쉽게 변환 거리를 줄였다), 꺾임은 π·K 붕괴, 별 모양은 핵 충돌. 크기는 실제 검출기보다 훨씬 작게(가로 3 m) 줄였다.
+              액체 수소 거품상자를 흉내 낸 사진(입자마다 색을 달리 칠했다): 자기장 3 T 속에서 양전하는 시계 방향, 음전하는 반대로 휜다. 느린 입자일수록 작게 감기고 조금 굵다(이온화 ∝ 1/β²). 작은 소용돌이는 δ선(튕겨 나온 전자), V 자는 광자가 바꾼 전자쌍(보기 쉽게 변환 거리를 줄였다), 꺾임은 π·K 붕괴, 별 모양은 핵 충돌. 크기는 실제 검출기보다 훨씬 작게(가로 3 m) 줄였다.
             </small>
           </div>
         </div>

@@ -219,6 +219,7 @@ export class Engine {
     this.quantum.stop();
     this.detector.clear();
     this.evBusy = false;
+    this.wantEvent = false;
     this.acc.paused = false;
     Object.assign(this.acc.params, defaultParams(id), {
       turbo: this.acc.params.turbo,
@@ -295,10 +296,24 @@ export class Engine {
     void this.startEvent();
   }
 
-  /** 버튼으로 바로 충돌 하나 */
+  /** 버튼 요청: 앞 충돌 연출이 끝나지 않았으면 기다렸다가 바로 다음에 일으킨다 */
+  private wantEvent = false;
   triggerEvent() {
-    if (this.evBusy) return;
+    if (this.evBusy || !this.ready) {
+      this.wantEvent = true;
+      return;
+    }
     void this.startEvent();
+  }
+
+  /** 단추에 보여 줄 상태 */
+  get eventState(): "idle" | "busy" | "queued" {
+    return this.wantEvent ? "queued" : this.evBusy ? "busy" : "idle";
+  }
+
+  /** 카메라가 충돌점을 볼 수 있을 만큼 가까운가 */
+  get nearIP() {
+    return this.world.camera.position.distanceTo(IP) < 40;
   }
 
   private pickEvent(): { raw: RawEvent; boson: string; ch: number; invisible: boolean; procKey: string } | null {
@@ -469,6 +484,10 @@ export class Engine {
       this.acc.paused = false;
       this.resumeAt = -1;
       setTimeout(() => (this.evBusy = false), 2500);
+    }
+    if (this.wantEvent && !this.evBusy) {
+      this.wantEvent = false;
+      void this.startEvent();
     }
     this.acc.frame(dt);
     this.spawnEmits();
