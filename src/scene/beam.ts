@@ -112,7 +112,10 @@ export class BeamView {
       g.visible = visible && c.n > 0;
       g.position.copy(C.p);
       const f = c.n / Math.max(1, this.acc.params.perBunch);
-      g.material.opacity = 0.15 + 0.3 * f;
+      // 카메라 바로 앞 다발의 빛무리는 흐리게 (다발 타고 달리기에서 화면을 덮지 않게)
+      const dc = C.p.distanceTo(camera.position);
+      const near = Math.min(1, Math.max(0.12, (dc - 2) / 14));
+      g.material.opacity = (0.15 + 0.3 * f) * near;
       ub[b].set(C.p.x, C.p.y, C.p.z, c.n > 0 ? 0.4 + 1.6 * f : 0);
       if (c.n > 0) order.push(b);
     }
@@ -126,7 +129,8 @@ export class BeamView {
       }
       l.position.copy(this.centroids[b].p);
       l.color.set(b < 4 ? 0xffa860 : 0x6cc8ff);
-      l.intensity = 3.2;
+      const dc = this.centroids[b].p.distanceTo(cam);
+      l.intensity = 3.2 * Math.min(1, Math.max(0.25, (dc - 1.5) / 10));
     });
   }
 }

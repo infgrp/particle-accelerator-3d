@@ -262,22 +262,74 @@ export class Engine {
     if (!s) return;
     this.currentShot = id;
     if (id === "ride") {
-      this.world.flyTo(s.pos(), s.target(), Math.min(dur, 1.5), s.fov);
-      const w = this.world;
-      setTimeout(() => {
-        if (this.currentShot !== "ride") return;
-        w.follow = (cam, ctl, dt) => {
-          const c = this.acc.bunchCentroid(0);
-          if (!c.n) return;
-          const pr = project(c.x, c.z);
-          const k = 1 - Math.exp(-dt * 5);
-          cam.position.lerp(at(pr.s - 3.6, 0.32, BEAM_Y + 0.42), k);
-          ctl.target.lerp(at(pr.s + 5, 0, BEAM_Y), k);
-        };
-      }, Math.min(dur, 1.5) * 1000 + 50);
+      this.startRide(dur);
       return;
     }
     this.world.flyTo(s.pos(), s.target(), dur, s.fov);
+  }
+
+  /**
+   * 다발 타고 달리기: 카메라를 설계 궤도 위 거리 s 로만 움직여 다발 바로 뒤에 붙인다.
+   * (예전처럼 세계 좌표로 늦게 따라가면 40 m 이상 뒤처져 곡선에서 고리 안쪽 벽을 뚫고 지나갔다)
+   * 다발 속도를 추정해 앞서 나가게 하고, 시작할 때는 지금 시점에서 부드럽게 붙는다.
+   * 카메라는 장치 위(빔에서 약 1.2 m)에 둔다 — 쌍극 자석 저온 용기(반지름 0.58 m)·RF 저온 용기(0.95 m) 밖.
+   * 검출기 동굴에서는 끝뚜껑 구멍(0.4 m) 앞에서 빔 바로 위 0.3 m(규소 층 0.25 m 와 0.34 m 사이)로 내려간다.
+   */
+  private startRide(dur: number) {
+    const w = this.world;
+    w.cancelFlight();
+    const cam = w.camera;
+    const p0 = cam.position.clone(),
+      t0 = w.controls.target.clone(),
+      fov0 = cam.fov;
+    const blendDur = Math.max(0.01, Math.min(dur, 1.8));
+    const wrap = (d: number) => d - CIRC * Math.round(d / CIRC);
+    const smooth = (e0: number, e1: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    let sCam = NaN,
+      lastRaw = 0,
+      vS = 0,
+      tb = 0;
+    const pos = new THREE.Vector3(),
+      tgt = new THREE.Vector3();
+    w.follow = (camera, ctl, dt) => {
+      const c = this.acc.bunchCentroid(0);
+      if (!c.n || dt <= 0) return;
+      const raw = project(c.x, c.z).s;
+      if (isNaN(sCam)) {
+        sCam = raw;
+        lastRaw = raw;
+      }
+      const dRaw = wrap(raw - lastRaw);
+      lastRaw = raw;
+      // 다발은 일꾼 계산이 끝날 때마다 몇 칸씩 건너뛰므로 속도를 매끈하게 추정한다
+      if (Math.abs(dRaw) < CIRC / 4) vS += (dRaw / dt - vS) * (1 - Math.exp(-dt * 2.5));
+      if (this.acc.paused) vS = 0;
+      sCam += vS * dt + wrap(raw - sCam) * (1 - Math.exp(-dt * 3));
+      sCam = ((sCam % CIRC) + CIRC) % CIRC;
+      const sc = sCam - 3.6;
+      // 검출기 끝뚜껑(IP 에서 6.6~9.2 m)에 닿기 전에 빔 쪽으로 다 내려온다
+      const f = smooth(11.2, 9.5, Math.abs(wrap(sc - S_IP)));
+      at(sc, 0.25 * (1 - f), BEAM_Y + 1.15 - 0.85 * f, pos);
+      at(sCam + 5, 0, BEAM_Y, tgt);
+      tb = Math.min(1, tb + dt / blendDur);
+      if (tb < 1) {
+        const e = tb < 0.5 ? 4 * tb * tb * tb : 1 - Math.pow(-2 * tb + 2, 3) / 2;
+        camera.position.lerpVectors(p0, pos, e);
+        ctl.target.lerpVectors(t0, tgt, e);
+        camera.fov = fov0 + (70 - fov0) * e;
+        camera.updateProjectionMatrix();
+      } else {
+        camera.position.copy(pos);
+        ctl.target.copy(tgt);
+        if (camera.fov !== 70) {
+          camera.fov = 70;
+          camera.updateProjectionMatrix();
+        }
+      }
+    };
   }
 
   // ── 충돌 ──
@@ -357,7 +409,8 @@ export class Engine {
     if (!pick) return;
     this.evBusy = true;
     this.detector.clear();
-    const near = this.world.camera.position.distanceTo(IP) < 40;
+    // 다발을 타고 가는 중에는 빔을 멈추지 않는다 (지나가며 충돌만 본다)
+    const near = this.world.camera.position.distanceTo(IP) < 40 && this.currentShot !== "ride";
     if (near && this.autoCinematic) this.acc.paused = true;
     // 사건 궤적은 미리 계산 (방위각은 나중에 빔 축 둘레로 돌린다 — 솔레노이드는 축대칭)
     const base = buildEvent(pick.raw, 0);
@@ -512,6 +565,10 @@ export class Engine {
     this.sparks.update(dt, cam, h);
     this.detector.update(dt);
     this.quantum.update(dt);
+    if (this.currentShot === "ride") {
+      // 타고 가는 중: 충돌점의 파동 구름 속으로 들어가면 화면이 하얗게 덮이므로 숨긴다
+      this.quantum.group.visible = false;
+    }
     this.updateLabels();
     W.render();
   }

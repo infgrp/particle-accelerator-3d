@@ -117,6 +117,11 @@ export class World {
     };
   }
 
+  /** 날아가던 카메라 이동을 멈춘다 (따라가기로 바로 넘길 때) */
+  cancelFlight() {
+    this.flight = null;
+  }
+
   get flying() {
     return this.flight !== null;
   }
