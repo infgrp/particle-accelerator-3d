@@ -28,7 +28,7 @@ export interface EventView {
   proc: string;
   particles: EvParticle[];
   tracks: { pts: Float32Array; kind: EvParticle["kind"]; q: number; pt: number; p: number; beta: number }[];
-  towers: { dir: THREE.Vector3; E: number; em: boolean }[];
+  towers: { dir: THREE.Vector3; E: number; em: boolean; src?: number }[];
   met: THREE.Vector3;
   masses: { mll?: number; myy?: number; m4l?: number; mjj?: number };
 }
@@ -322,7 +322,7 @@ export class DetectorView {
           const r0 = Math.hypot(P[i - 1].y, P[i - 1].z),
             r1 = Math.hypot(P[i].y, P[i].z);
           for (const L of layers)
-            if ((r0 - L) * (r1 - L) < 0) {
+            if ((r0 - L) * (r1 - L) < 0 && Math.abs(P[i].x) <= (L < 0.2 ? 0.6 : 2.7)) {
               const hp = P[i].clone().add(IP);
               hits.push(new THREE.Matrix4().makeTranslation(hp.x, hp.y, hp.z));
             }
@@ -355,7 +355,9 @@ export class DetectorView {
     // 열량계 탑
     const boxGeo = new THREE.BoxGeometry(0.11, 0.11, 1);
     boxGeo.translate(0, 0, 0.5);
-    const towerMat = new THREE.MeshStandardMaterial({ vertexColors: false, color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.4 });
+    // 범례 색(전자기 = 빨강, 하드론 = 파랑)이 그대로 보이게 조명 없는 재질에 인스턴스 색을 쓴다
+    // (예전 재질은 흰 자체 발광이 인스턴스 색을 덮어 탑이 모두 하얗게 보였다)
+    const towerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.towerMesh = new THREE.InstancedMesh(boxGeo, towerMat, Math.max(1, ev.towers.length));
     this.towerData = [];
     ev.towers.forEach((tw, i) => {
@@ -517,6 +519,31 @@ export class DetectorView {
   }
 }
 
+/** 대전 입자가 열량계 앞면(반지름 rFront, 끝면 |x| = 2.9 m)에 닿는 점 — 균일한 솔레노이드 장 속 나선.
+ *  운동량 방위각은 회전각 α 만큼 돌고(q > 0 이면 줄어듦, wasm trace 와 같은 방향), 위치는 그 절반 방향의 현을 따라간다.
+ *  닿지 못하고 비적 검출기 안에서 맴돌기만 하면 null (열량계에 에너지를 남기지 않는다). 중성 입자는 처음 방향 그대로. */
+export function caloImpact(p: THREE.Vector3, q: number, rFront: number): THREE.Vector3 | null {
+  const pt = Math.hypot(p.y, p.z);
+  if (q === 0 || pt < 1e-6) return p.clone();
+  const R = pt / (0.299792458 * B_SOL);
+  const tanL = Math.abs(p.x) / pt;
+  const aEnd = tanL > 1e-9 ? 2.9 / (tanL * R) : Infinity;
+  const aBar = 2 * R >= rFront ? 2 * Math.asin(rFront / (2 * R)) : Infinity;
+  const a = Math.min(aEnd, aBar);
+  if (!isFinite(a) || R * a * Math.sqrt(1 + tanL * tanL) > 200) return null;
+  const phi = Math.atan2(p.z, p.y) - Math.sign(q) * (a / 2);
+  const r = 2 * R * Math.sin(a / 2);
+  return new THREE.Vector3(Math.sign(p.x) * R * a * tanL, r * Math.cos(phi), r * Math.sin(phi));
+}
+
+/** 계산된 비적(x, y, z, E 네 개씩)이 반지름 rFront 또는 끝면 |x| = 2.9 m 에 처음 닿는 점. 못 닿으면 null */
+export function trackCross(pts: Float32Array, rFront: number): THREE.Vector3 | null {
+  for (let i = 0; i < pts.length; i += 4) {
+    if (Math.hypot(pts[i + 1], pts[i + 2]) >= rFront || Math.abs(pts[i]) >= 2.9) return new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]);
+  }
+  return null;
+}
+
 /** 사건 JSON → 화면 사건 (방위각 φ 만큼 돌림 = 파동함수 붕괴로 정해진 방향) */
 export function buildEvent(raw: { proc: string; p: number[][] }, phi: number, smear = true): Omit<EventView, "tracks"> {
   const parts: EvParticle[] = [];
@@ -530,12 +557,19 @@ export function buildEvent(raw: { proc: string; p: number[][] }, phi: number, sm
     const px = c * px0 - s * py0,
       py = s * px0 + c * py0;
     const cl = classify(pdg);
-    // 물리 좌표 (z = 빔) → 화면 (x = 빔, y = 위, z = 가로)
-    const p = new THREE.Vector3(pz, py, px);
+    // 물리 좌표 (x, y, z = 빔 1 방향) → 화면 (x = 빔 1 방향, y = 위, z) — 오른손 좌표계를 지키려면 z_화면 = −x_물리
+    const p = new THREE.Vector3(pz, py, -px);
     parts.push({ pdg, p, E, m: cl.m, q: cl.q, kind: cl.kind });
-    if (cl.kind === "nu") met.add(new THREE.Vector3(0, py, px));
-    else if (cl.kind === "e" || cl.kind === "gamma") towers.push({ dir: p.clone(), E: E * (smear ? 1 + 0.02 * gauss() : 1), em: true });
-    else if (cl.kind === "had" || cl.kind === "nhad") towers.push({ dir: p.clone(), E: E * (smear ? 1 + 0.08 * gauss() : 1), em: false });
+    if (cl.kind === "nu") met.add(new THREE.Vector3(0, py, -px));
+    else if (cl.kind === "e" || cl.kind === "gamma") {
+      // 전자기 샤워는 결정 앞면(r 1.30)에서 시작한다
+      const d = caloImpact(p, cl.q, 1.3);
+      if (d) towers.push({ dir: d, E: E * (smear ? 1 + 0.02 * gauss() : 1), em: true, src: parts.length - 1 });
+    } else if (cl.kind === "had" || cl.kind === "nhad") {
+      // 하드론 탑은 하드론 열량계 앞면(r 1.80)에 닿는 방향, 거기까지 못 가면 결정 열량계(r 1.30)에 남는다
+      const d = caloImpact(p, cl.q, 1.8) ?? caloImpact(p, cl.q, 1.3);
+      if (d) towers.push({ dir: d, E: E * (smear ? 1 + 0.08 * gauss() : 1), em: false, src: parts.length - 1 });
+    }
   }
   // 불변 질량
   const lep = parts.filter((p) => p.kind === "e" || p.kind === "mu").sort((a, b) => b.E - a.E);

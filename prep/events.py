@@ -8,7 +8,11 @@
 
 물리 (간단화)
   * 공명 질량: 상대론적 브라이트-위그너  (Z 91.1876/2.4952, W 80.377/2.085, H 125.25/0.0041, t 172.7/1.42)
-  * 붕괴 각: Z/γ* → f f̄ 는 1 + cos²θ, 나머지는 등방
+  * 붕괴 각: Z/γ* → f f̄ 는 1 + cos²θ, H 는 스핀 0 이라 등방
+            W → ℓν 는 V−A: 양성자–반양성자에서 W⁺ 의 ℓ⁺ 는 (1 − cos θ*)², W⁻ 의 ℓ⁻ 는 (1 + cos θ*)² (θ* = 양성자 방향과의 각)
+            t → W b 의 W 는 세로 편극 F₀ = 0.70, 왼손 F_L = 0.30 → ℓ 각분포 ¾F₀ sin²θ + ⅜F_L (1 − cos θ)² (t 정지계에서 본 W 방향 기준)
+  * e⁺e⁻ → W⁺W⁻ (LEP2): t 채널 ν 교환 때문에 W⁻ 가 전자 방향으로 몰린다, dσ/dcos θ ∝ 1/(1 + β² − 2β cos θ)
+            W 붕괴 비: e·μ 각 10.8 %, τ 10.8 %, 쿼크 67.6 %
   * 파톤 운동량 비율 x: 양성자 PDF 꼴 x^-1.3 (1-x)^3 에서 뽑아 세로 방향 부스트
   * 제트: 끈 조각화 흉내 — 에너지 비율 z 를 차례로 떼어 내 하드론(π±, π0→γγ, K±, p, n)을 만들고
           제트 축에 대해 가로 운동량 ~ 0.35 GeV 를 준다
@@ -16,6 +20,7 @@
   * 검출기 번짐은 JS 쪽(검출기 시뮬레이션)에서 준다. 여기서는 참값.
 
 좌표: z = 빔 축(빔 1 방향), (x, y) = 가로. 단위 GeV.
+      빔 1 = 테바트론에서는 양성자, LEP 에서는 양전자 (가속기 화면의 빔 1 과 같다) → LEP 의 전자는 −z 로 간다.
 """
 import json
 import struct
@@ -61,26 +66,53 @@ def boost(p4, beta):
     return np.array([e, *p])
 
 
-def two_body(M0, m1, m2, cos_law=False):
-    """정지계 2체 붕괴. cos_law: 1+cos²θ (빔 축 기준)."""
+def sample_cos(w, wmax):
+    """각분포 w(cos θ) (최댓값 wmax) 에서 cos θ 하나 (기각 표집)."""
+    while True:
+        c = rng.uniform(-1, 1)
+        if rng.uniform(0, wmax) < w(c):
+            return c
+
+
+def frame(axis):
+    """axis 를 z 로 하는 정규 직교 틀 (e1, e2, axis)."""
+    a = axis / np.linalg.norm(axis)
+    t = np.cross(a, [1.0, 0, 0] if abs(a[0]) < 0.9 else [0, 1.0, 0])
+    t /= np.linalg.norm(t)
+    return t, np.cross(a, t), a
+
+
+def two_body(M0, m1, m2, cos_law=False, ang=None, axis=None):
+    """정지계 2체 붕괴. 1번 입자의 극각 분포:
+    cos_law → 1+cos²θ (빔 축), ang=(w, wmax) → w(cos θ) (axis 기준, 없으면 빔 축), 둘 다 없으면 등방."""
     p = np.sqrt(max((M0**2 - (m1 + m2) ** 2) * (M0**2 - (m1 - m2) ** 2), 0)) / (2 * M0)
     if cos_law:
-        while True:
-            c = rng.uniform(-1, 1)
-            if rng.uniform(0, 2) < 1 + c * c:
-                break
+        c = sample_cos(lambda c: 1 + c * c, 2.0)
+    elif ang is not None:
+        c = sample_cos(*ang)
     else:
         c = rng.uniform(-1, 1)
     s = np.sqrt(1 - c * c)
     ph = rng.uniform(0, 2 * np.pi)
-    d = np.array([s * np.cos(ph), s * np.sin(ph), c])
+    e1, e2, e3 = frame(np.array([0, 0, 1.0]) if axis is None else axis)
+    d = s * np.cos(ph) * e1 + s * np.sin(ph) * e2 + c * e3
     return lv(m1, p * d), lv(m2, -p * d)
 
 
-def decay(parent4, m1, m2, cos_law=False):
-    a, b = two_body(np.sqrt(max(parent4[0] ** 2 - parent4[1:] @ parent4[1:], 1e-12)), m1, m2, cos_law)
+def decay(parent4, m1, m2, cos_law=False, ang=None, axis=None):
+    """parent4 정지계에서 2체 붕괴 후 실험실로. axis 는 실험실 방향 벡터(정지계에서도 같은 방향으로 본다)."""
+    a, b = two_body(np.sqrt(max(parent4[0] ** 2 - parent4[1:] @ parent4[1:], 1e-12)), m1, m2, cos_law, ang, axis)
     beta = parent4[1:] / parent4[0]
     return boost(a, beta), boost(b, beta)
+
+
+# V−A 각분포 (첫 입자 = 대전 렙톤)
+VA_BACK = (lambda c: (1 - c) ** 2, 4.0)   # 축 반대쪽으로
+VA_FWD = (lambda c: (1 + c) ** 2, 4.0)    # 축 쪽으로
+F0_TOP, FL_TOP = 0.70, 0.30
+TOP_W = (lambda c: 0.75 * F0_TOP * (1 - c * c) + 0.375 * FL_TOP * (1 - c) ** 2, 0.75)
+# LEP2 W⁻ 는 주로 왼손(h = −1): ℓ⁻ 가 W 진행 방향으로. W⁺ 는 CP 로 같은 꼴
+WW_LEP = (lambda c: 0.375 * 0.6 * (1 + c) ** 2 + 0.75 * 0.3 * (1 - c * c) + 0.375 * 0.1 * (1 - c) ** 2, 0.9)
 
 
 class Event:
@@ -218,7 +250,8 @@ def pp_W(rs):
     sgn = 1 if rng.uniform() < 0.5 else -1
     iw = ev.add(PDG["W+"] * sgn, W, -1, 0)
     l = "mu" if rng.uniform() < 0.5 else "e"
-    a, b = decay(W, M[l], 0.0)
+    # u d̄ → W⁺: ℓ⁺ 는 반양성자 쪽(−z)으로, d ū → W⁻: ℓ⁻ 는 양성자 쪽(+z)으로 (값 쿼크 근사)
+    a, b = decay(W, M[l], 0.0, ang=VA_BACK if sgn > 0 else VA_FWD)
     ev.add(PDG[l + ("+" if sgn > 0 else "-")], a, iw)
     ev.add(PDG["nu"] * sgn, b, iw)
     underlying(ev)
@@ -270,7 +303,7 @@ def pp_tt(rs):
         fragment(ev, b, ib, heavy=True)
         if s > 0 and rng.uniform() < 0.6:  # 한쪽 W 는 렙톤으로 (렙톤+제트 채널)
             l = "mu" if rng.uniform() < 0.5 else "e"
-            a, nu = decay(W, M[l], 0.0)
+            a, nu = decay(W, M[l], 0.0, ang=TOP_W, axis=-boost(t4, -W[1:] / W[0])[1:])  # 축 = t 정지계에서 본 W 방향
             ev.add(PDG[l + "+"], a, iw)
             ev.add(PDG["nu"], nu, iw)
         else:
@@ -351,14 +384,25 @@ def ee_WW(rs):
     if m1 + m2 > rs - 1:
         m1 = m2 = (rs - 1) / 2
     tot = np.array([rs, 0, 0, 0.0])
-    W1, W2 = decay(tot, m1, m2)
+    # 첫째 = W⁺ : t 채널 ν 교환으로 W⁻ 가 전자(−z) 쪽, 곧 W⁺ 는 양전자(+z) 쪽으로 몰린다
+    beta = np.sqrt(max(1 - 4 * MW**2 / rs**2, 0.01))
+    W1, W2 = decay(tot, m1, m2, ang=(lambda c: 1 / (1 + beta**2 - 2 * beta * c), 1 / (1 - beta) ** 2))
     for Wv, s in ((W1, 1), (W2, -1)):
         iw = ev.add(PDG["W+"] * s, Wv, -1, 0)
-        if rng.uniform() < 0.33:
+        r = rng.uniform()
+        if r < 0.216:
             l = "mu" if rng.uniform() < 0.5 else "e"
-            a, nu = decay(Wv, M[l], 0.0)
+            a, nu = decay(Wv, M[l], 0.0, ang=WW_LEP, axis=Wv[1:])
             ev.add(PDG[l + ("+" if s > 0 else "-")], a, iw)
             ev.add(PDG["nu"] * s, nu, iw)
+        elif r < 0.324:
+            # τ ν, τ → π ν
+            a, nu = decay(Wv, M["tau"], 0.0, ang=WW_LEP, axis=Wv[1:])
+            it = ev.add(PDG["tau+"] if s > 0 else PDG["tau-"], a, iw, 0)
+            ev.add(PDG["nu"] * s, nu, iw)
+            c, nu2 = decay(a, M["pi"], 0.0)
+            ev.add(PDG["pi+"] * s, c, it)
+            ev.add(PDG["nu"] * -s, nu2, it)
         else:
             q1, q2 = decay(Wv, M["q"], M["q"])
             i1 = ev.add(PDG["q"], q1, iw, 0)

@@ -32,6 +32,10 @@ fn edge(d: f64, w: f64) -> f64 {
     0.5 * (1.0 + (d / w).tanh())
 }
 const CQ: f64 = 0.299_792_458; // GeV/(T·m)
+/// 검출기 솔레노이드 코일 반길이 [m] (detector.ts 의 코일 껍질과 같음)
+const COIL_HALF: f64 = 3.4;
+/// 되돌이 요크 철판 (r₀, r₁) [m] — detector.ts 와 같음
+const IRON_SLABS: [(f64, f64); 4] = [(3.55, 3.95), (4.55, 5.05), (5.65, 6.15), (6.6, 6.95)];
 
 const MAXP: usize = 1 << 16;
 const MAXE: usize = 1024;
@@ -501,16 +505,38 @@ impl Core {
             if p < 0.05 {
                 break;
             }
-            // 솔레노이드 (축 = x): 안쪽 +B, 철 되돌이 −B·(rsol/…) 근사
-            let bx = if q == 0.0 {
-                0.0
-            } else if r < rsol && x.abs() < 6.5 {
-                bsol
-            } else if r > iron_in && r < iron_out && x.abs() < 6.5 {
-                -bsol * 0.5
-            } else {
-                0.0
-            };
+            // 검출기 물질 지도 (detector.ts 의 그림과 같은 치수)
+            //  자기장: 솔레노이드 안(r < rsol, |x| < 코일 반길이 3.4 m) +B,
+            //          되돌이 자속은 철판 안에만 모인다: B_철 = −B · r_sol² / Σ(r₁² − r₀²) ≈ −1.8 T, 철판 사이 틈은 0
+            //  에너지 손실 (최소 전리, GeV/m): PbWO₄ 1.02 · 황동 1.24 · 코일(알루미늄 위주) 0.5 · 철 1.14
+            let ax = x.abs();
+            let mut bx = 0.0;
+            let mut dedx = 0.0;
+            if q != 0.0 {
+                if r < rsol && ax < COIL_HALF {
+                    bx = bsol;
+                }
+                if r > 1.30 && r < 1.54 && ax < 2.9 {
+                    dedx = 1.02;
+                } else if r > 1.8 && r < 2.885 && ax < 3.0 && (r - 1.8) % 0.155 < 0.11 {
+                    dedx = 1.24;
+                } else if r > rsol && r < 3.3 && ax < COIL_HALF {
+                    dedx = 0.5;
+                } else if r > iron_in && r < iron_out && ax < 6.4 {
+                    let mut area = 0.0;
+                    let mut inside = false;
+                    for (r0, r1) in IRON_SLABS {
+                        area += r1 * r1 - r0 * r0;
+                        if r > r0 && r < r1 {
+                            inside = true;
+                        }
+                    }
+                    if inside {
+                        bx = -bsol * rsol * rsol / area;
+                        dedx = 1.14;
+                    }
+                }
+            }
             if bx != 0.0 {
                 // dp/ds = 0.2998 q (p̂ × B) — 크기를 보존하는 회전
                 let w = CQ * q * bx / p * ds; // 회전각 (축 x)
@@ -521,11 +547,10 @@ impl Core {
                 qy = ny;
                 qz = nz;
             }
-            // 철 속 에너지 손실 (뮤온 등 관통 입자)
-            if r > iron_in && r < iron_out && q != 0.0 {
+            if dedx > 0.0 {
                 let e = (p * p + m * m).sqrt();
-                let e2 = e - 1.1 * ds;
-                if e2 <= m * 1.01 {
+                let e2 = e - dedx * ds;
+                if e2 <= m * 1.01 + 0.01 {
                     break;
                 }
                 let p2 = (e2 * e2 - m * m).sqrt();

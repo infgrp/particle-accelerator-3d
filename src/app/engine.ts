@@ -4,7 +4,7 @@ import { World } from "../scene/world";
 import { MachineScene, at, type Label } from "../scene/machine";
 import { BeamView } from "../scene/beam";
 import { Sparks, type SparkSpawn } from "../scene/sparks";
-import { DetectorView, IP, B_SOL, R_SOL, IRON_IN, IRON_OUT, buildEvent, type EventView, type EvParticle } from "../scene/detector";
+import { DetectorView, IP, B_SOL, R_SOL, IRON_IN, IRON_OUT, buildEvent, trackCross, type EventView, type EvParticle } from "../scene/detector";
 import { QuantumView } from "../scene/quantum";
 import { Accelerator, defaultParams, type Params } from "../sim/accelerator";
 import { BEAM_Y, CIRC, MACHINES, S_IP, S_RF, project, type MachineId, L } from "../sim/geometry";
@@ -476,10 +476,20 @@ export class Engine {
         s = Math.sin(phi);
       // 빔 축(x) 둘레 회전: (y, z) → 회전
       const rot = (v: THREE.Vector3) => new THREE.Vector3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+      // 계산된 비적이 있으면 열량계 탑은 그 비적이 열량계 앞면에 실제로 닿은 곳에 (물질 속 에너지 손실로 더 휜 것까지 반영)
+      // 앞면에 못 닿고 맴돈 입자는 탑을 남기지 않는다
+      const traced = new Map<number, Float32Array>();
+      charged.forEach((p, i) => p.q !== 0 && traced.set(base.particles.indexOf(p), tracks[i]));
+      const towers0 = base.towers.flatMap((t) => {
+        const pts = t.src !== undefined ? traced.get(t.src) : undefined;
+        if (!pts) return [t];
+        const hit = t.em ? trackCross(pts, 1.3) : (trackCross(pts, 1.8) ?? trackCross(pts, 1.3));
+        return hit ? [{ ...t, dir: hit }] : [];
+      });
       const ev: EventView = {
         ...base,
         particles: base.particles.map((p) => ({ ...p, p: rot(p.p) })),
-        towers: base.towers
+        towers: towers0
           .filter((t) => Math.abs(t.dir.x) / t.dir.length() < 0.993 && t.E > 0.4)
           .map((t) => ({ ...t, dir: rot(t.dir) })),
         met: rot(base.met),
