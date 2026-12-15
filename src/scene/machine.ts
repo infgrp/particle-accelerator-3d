@@ -254,9 +254,51 @@ totalEmissiveRadiance += glow * uGlow * (0.35 + 1.2 * fres);`,
     wall.normalMap.repeat.set(6, 4);
     wall.side = THREE.BackSide;
     this.roofCut(wall);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(W, Hh, D), wall);
+    // 상자의 ±x 면(빔이 드나드는 끝벽)은 빼고, 터널 단면 모양 구멍을 낸 벽으로 따로 세운다
+    // (예전에는 막힌 벽이라 동굴 안에서 보면 빔관이 벽 속으로 사라지고, 다발을 타면 벽을 뚫고 지나갔다)
+    const none = new THREE.MeshBasicMaterial({ visible: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(W, Hh, D), [none, none, wall, wall, wall, wall]);
     box.position.set(0, Hh / 2 - 0.0, cz + 1.5);
     this.group.add(box);
+    {
+      const zc = cz + 1.5;
+      // 터널 단면: 빔 바깥쪽(남쪽은 −z) 0.55 m, 높이 1.7 m 중심, 반지름 2.4 m 원호 + 바닥
+      const tz = cz - 0.55,
+        tv = 1.7,
+        tr = 2.4;
+      const ta0 = -Math.asin(tv / tr);
+      const X = (z: number) => -(z - zc); // 벽 평면 좌표 (y 축으로 90° 돌린 뒤 세계 z)
+      const shape = new THREE.Shape();
+      shape.moveTo(-D / 2, -0.5);
+      shape.lineTo(D / 2, -0.5);
+      shape.lineTo(D / 2, Hh);
+      shape.lineTo(-D / 2, Hh);
+      shape.closePath();
+      const hole = new THREE.Path();
+      const nH = 32;
+      for (let i = 0; i <= nH; i++) {
+        const a = ta0 + ((Math.PI - 2 * ta0) * i) / nH;
+        const px = X(tz + tr * Math.cos(a)),
+          py = Math.max(0.01, tv + tr * Math.sin(a));
+        if (i === 0) hole.moveTo(px, py);
+        else hole.lineTo(px, py);
+      }
+      hole.closePath();
+      shape.holes.push(hole);
+      const eg = new THREE.ShapeGeometry(shape);
+      // 상자 면과 같은 결: uv 를 면 크기(D × Hh)로 나눈다
+      const uvA = eg.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uvA.count; i++) uvA.setXY(i, (uvA.getX(i) + D / 2) / D, uvA.getY(i) / Hh);
+      const endWall = wall.clone();
+      endWall.side = THREE.DoubleSide;
+      this.roofCut(endWall);
+      for (const sx of [-1, 1]) {
+        const m = new THREE.Mesh(eg, endWall);
+        m.rotation.y = Math.PI / 2;
+        m.position.set(sx * (W / 2), 0, zc);
+        this.group.add(m);
+      }
+    }
     const fl = this.m.floor.clone();
     fl.map = fl.map!.clone();
     fl.map.repeat.set(8, 6);
