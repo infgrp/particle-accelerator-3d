@@ -86,6 +86,8 @@ function outsideCavern(a: number, b: number): [number, number][] {
 export class MachineScene {
   group = new THREE.Group();
   labels: Label[] = [];
+  /** 동굴 안 가는 빔관·깔때기 — 다발을 타고 빔 축 위를 지날 때 숨긴다 */
+  cavernPipes: THREE.Mesh[] = [];
   glassMats: THREE.MeshPhysicalMaterial[] = [];
   glassUniforms = {
     uBunch: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -100, 0, 0)) },
@@ -445,7 +447,9 @@ totalEmissiveRadiance += glow * uGlow * (0.35 + 1.2 * fres);`,
         for (const [a, b] of outsideCavern(ext0, ext1)) this.group.add(new THREE.Mesh(extrude(pipeProf, a, b, 1, 1, 1, true), steel));
         // 동굴 안: 가는 베릴륨 관
         const be = new THREE.MeshStandardMaterial({ color: 0xb8c0c8, metalness: 0.8, roughness: 0.25 });
-        this.group.add(new THREE.Mesh(extrude(circle(0.06, 24), S_IP - CAVERN_HALF, S_IP + CAVERN_HALF, 1, 1, 1, true), be));
+        const bePipe = new THREE.Mesh(extrude(circle(0.06, 24), S_IP - CAVERN_HALF, S_IP + CAVERN_HALF, 1, 1, 1, true), be);
+        this.group.add(bePipe);
+        this.cavernPipes.push(bePipe);
         // 동굴 벽에서 굵은 관이 가늘어지는 깔때기
         for (const sgn of [-1, 1]) {
           const sA = S_IP + sgn * CAVERN_HALF;
@@ -457,7 +461,9 @@ totalEmissiveRadiance += glow * uGlow * (0.35 + 1.2 * fres);`,
             const r0 = PIPE_R_STR + (0.06 - PIPE_R_STR) * f0;
             const r1 = PIPE_R_STR + (0.06 - PIPE_R_STR) * f1;
             const g = extrude(circle((r0 + r1) / 2, 24), Math.min(sA + (sB - sA) * f0, sA + (sB - sA) * f1), Math.max(sA + (sB - sA) * f0, sA + (sB - sA) * f1), 1, 1, 1, true);
-            this.group.add(new THREE.Mesh(g, steel));
+            const funnel = new THREE.Mesh(g, steel);
+            this.group.add(funnel);
+            this.cavernPipes.push(funnel);
           }
         }
         continue;

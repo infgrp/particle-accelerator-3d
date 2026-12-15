@@ -74,19 +74,27 @@ attribute float aT;
 attribute vec3 aCol;
 varying float vT;
 varying vec3 vCol;
+varying float vDist;
 void main() {
   vT = aT; vCol = aCol;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mv.z;
+  gl_Position = projectionMatrix * mv;
 }`;
 const trackFrag = /* glsl */ `
 uniform float uTime;
 uniform float uFade;
+uniform float uNear;
 varying float vT;
 varying vec3 vCol;
+varying float vDist;
 void main() {
   if (vT > uTime) discard;
   float head = exp(-(uTime - vT) * 6.0);
-  gl_FragColor = vec4(vCol * (1.1 + 3.0 * head), uFade);
+  // 다발을 타고 검출기 안을 지날 때: 눈앞(1 m 안)의 비적은 기둥처럼 커 보이므로 흐리게
+  float k = mix(1.0, smoothstep(0.15, 1.0, vDist), uNear);
+  if (k < 0.01) discard;
+  gl_FragColor = vec4(vCol * (1.1 + 3.0 * head) * k, uFade * k);
 }`;
 
 export class DetectorView {
@@ -111,7 +119,7 @@ export class DetectorView {
     this.trackMat = new THREE.ShaderMaterial({
       vertexShader: trackVert,
       fragmentShader: trackFrag,
-      uniforms: { uTime: { value: 0 }, uFade: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uFade: { value: 1 }, uNear: { value: 0 } },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -121,9 +129,51 @@ export class DetectorView {
     world.scene.add(this.flash);
   }
 
+  /** 절개로 떼어 낸 조각 — 다발을 타고 검출기 안을 지날 때만 붙여 닫힌 원통으로 보인다 */
+  cutFill = new THREE.Group();
+  /** 붉은 끝뚜껑 — 다발을 타고 지날 때는 화면을 붉은 벽으로 덮으므로 숨긴다 */
+  endcaps = new THREE.Group();
+
   build() {
+    this.buildPart(this.group, KEEP_A0, KEEP_A1);
+    // 떼어 낸 쪽 (각 범위가 작으므로 나눔 수도 그만큼 줄인다)
+    this.buildPart(this.cutFill, KEEP_A1, KEEP_A0 + 2 * Math.PI);
+    // 안쪽을 지나며 보면 반짝이는 금속(솔레노이드)이 동굴 조명을 그대로 비춰 하얗게 번지므로 덜 반짝이게
+    const dull = new Map<THREE.Material, THREE.Material>();
+    this.cutFill.traverse((o) => {
+      const m = o as THREE.Mesh;
+      const mat = m.material as THREE.MeshStandardMaterial | undefined;
+      if (!m.isMesh || !mat || !(mat.metalness > 0.6)) return;
+      if (!dull.has(mat)) {
+        const c = mat.clone();
+        c.metalness = 0.45;
+        c.roughness = 0.65;
+        dull.set(mat, c);
+      }
+      m.material = dull.get(mat)!;
+    });
+    this.cutFill.visible = false;
+    this.world.scene.add(this.cutFill);
+    this.labels.push(
+      { pos: IP.clone().add(new THREE.Vector3(0, 7.6, 0)), text: "범용 검출기 (절개)", sub: "안쪽부터: 규소 비적 · 체렌코프 · 결정 열량계 · 하드론 열량계 · 솔레노이드 · 뮤온", range: 40 },
+      { pos: IP.clone().add(new THREE.Vector3(2.0, 0.65, -0.5)), text: "규소 비적 검출기", sub: "대전 입자가 지난 점을 잰다", range: 8 },
+      { pos: IP.clone().add(new THREE.Vector3(1.0, 1.25, -0.6)), text: "체렌코프 검출기", sub: "에어로젤 n = 1.03 · cos θ = 1/(nβ)", range: 8 },
+      { pos: IP.clone().add(new THREE.Vector3(-1.0, 1.55, -0.4)), text: "전자기 열량계", sub: "PbWO₄ 결정 · 전자·광자를 멈춘다", range: 10 },
+      { pos: IP.clone().add(new THREE.Vector3(-2.2, 2.45, -0.3)), text: "하드론 열량계", sub: "황동 + 섬광체", range: 12 },
+      { pos: IP.clone().add(new THREE.Vector3(-3.2, 3.1, -0.4)), text: "초전도 솔레노이드 3.8 T", sub: "대전 입자의 비적을 휘게 해 운동량을 잰다", range: 15 },
+      { pos: IP.clone().add(new THREE.Vector3(-5.0, 5.9, -0.8)), text: "뮤온 검출기 · 철 요크", sub: "뮤온만 여기까지 뚫고 나온다", range: 22 },
+    );
+  }
+
+  private buildPart(group: THREE.Group, A0: number, A1: number) {
+    const frac = (A1 - A0) / (2 * Math.PI);
+    const inRange = (a: number) => {
+      let x = a;
+      while (x < A0) x += 2 * Math.PI;
+      return x <= A1;
+    };
     const hx = (s: number) => [S_IP - s, S_IP + s] as const;
-    const keep = (r: number, n = 56) => circle(r, n, 0, BEAM_Y, KEEP_A0, KEEP_A1);
+    const keep = (r: number, n = 56) => circle(r, Math.max(6, Math.round(n * frac / 0.64)), 0, BEAM_Y, A0, A1);
     const cap = (rIn: number, rOut: number, n: number, s: number) => {
       const o = keep(rOut, n),
         i = keep(rIn, n);
@@ -150,16 +200,16 @@ export class DetectorView {
       const prof = [...outer, ...inner, outer[0]];
       const g = extrude(prof as [number, number][], a, b, Math.min(1, half), 1, 1);
       const m = new THREE.Mesh(g, mat);
-      this.group.add(m);
+      group.add(m);
       // 끝면 (도넛 조각) — 껍질과 같은 점으로 만들어 이음매가 맞는다
-      for (const s of [a, b]) this.group.add(new THREE.Mesh(cap(rIn, rOut, n, s), mat));
+      for (const s of [a, b]) group.add(new THREE.Mesh(cap(rIn, rOut, n, s), mat));
       return m;
     };
     // 규소 비적 검출기 (픽셀 + 띠)
     const si = new THREE.MeshStandardMaterial({ color: 0x6f8fb8, metalness: 0, roughness: 0.75, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 0.3 });
     for (const r of [0.04, 0.07, 0.11, 0.16, 0.25, 0.34, 0.43, 0.52, 0.61, 0.7, 0.82, 0.94, 1.06]) {
       const [a, b] = hx(r < 0.2 ? 0.6 : 2.7);
-      this.group.add(new THREE.Mesh(extrude(keep(r, 40), a, b, 0.5), si));
+      group.add(new THREE.Mesh(extrude(keep(r, 40), a, b, 0.5), si));
     }
     // 체렌코프 (에어로젤 + 광검출 면)
     const aero = new THREE.MeshStandardMaterial({ color: 0x9fd0ff, roughness: 0.8, metalness: 0, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.3 });
@@ -174,7 +224,7 @@ export class DetectorView {
     const mats: THREE.Matrix4[] = [];
     for (let i = 0; i < nPhi; i++) {
       const a = (2 * Math.PI * i) / nPhi;
-      if (!angleKept(a)) continue;
+      if (!inRange(a)) continue;
       for (let j = 0; j < nX; j++) {
         const x = -2.9 + (5.8 * (j + 0.5)) / nX;
         const r = 1.42;
@@ -186,9 +236,10 @@ export class DetectorView {
         mats.push(m4);
       }
     }
-    this.ecalMesh = new THREE.InstancedMesh(cryGeo, cryMat, mats.length);
-    mats.forEach((m4, i) => this.ecalMesh!.setMatrixAt(i, m4));
-    this.group.add(this.ecalMesh);
+    const ecal = new THREE.InstancedMesh(cryGeo, cryMat, mats.length);
+    mats.forEach((m4, i) => ecal.setMatrixAt(i, m4));
+    group.add(ecal);
+    if (group === this.group) this.ecalMesh = ecal;
     // 하드론 열량계: 황동 흡수판 + 섬광체 층
     const brass = new THREE.MeshStandardMaterial({ color: 0xb8924f, metalness: 0.8, roughness: 0.6, side: THREE.DoubleSide });
     const scint = new THREE.MeshStandardMaterial({ color: 0x3a6fd8, roughness: 0.5, emissive: 0x0a1a40, side: THREE.DoubleSide });
@@ -213,26 +264,18 @@ export class DetectorView {
       shell(r1 + 0.05, r1 + 0.3, 6.4, chamber, 36);
     }
     // 끝뚜껑 (붉은 원판)
-    // 끝뚜껑은 −x 쪽에만 (카메라가 있는 +x 쪽은 열어 둔다)
-    for (const [s0, s1] of [
+    // 끝뚜껑은 −x 쪽에만 (카메라가 있는 +x 쪽은 열어 둔다) — 떼어 낸 조각에는 만들지 않는다
+    if (group === this.group) group.add(this.endcaps);
+    if (group === this.group) for (const [s0, s1] of [
       [6.6, 7.2],
       [7.6, 8.2],
       [8.6, 9.2],
     ]) {
       const prof = [...keep(6.95, 36), ...keep(0.4, 36).reverse()];
       prof.push(prof[0]);
-      this.group.add(new THREE.Mesh(extrude(prof as [number, number][], S_IP - s1, S_IP - s0, 0.6, 1, 1), red));
-      for (const s of [S_IP - s1, S_IP - s0]) this.group.add(new THREE.Mesh(cap(0.4, 6.95, 36, s), red));
+      this.endcaps.add(new THREE.Mesh(extrude(prof as [number, number][], S_IP - s1, S_IP - s0, 0.6, 1, 1), red));
+      for (const s of [S_IP - s1, S_IP - s0]) this.endcaps.add(new THREE.Mesh(cap(0.4, 6.95, 36, s), red));
     }
-    this.labels.push(
-      { pos: IP.clone().add(new THREE.Vector3(0, 7.6, 0)), text: "범용 검출기 (절개)", sub: "안쪽부터: 규소 비적 · 체렌코프 · 결정 열량계 · 하드론 열량계 · 솔레노이드 · 뮤온", range: 40 },
-      { pos: IP.clone().add(new THREE.Vector3(2.0, 0.65, -0.5)), text: "규소 비적 검출기", sub: "대전 입자가 지난 점을 잰다", range: 8 },
-      { pos: IP.clone().add(new THREE.Vector3(1.0, 1.25, -0.6)), text: "체렌코프 검출기", sub: "에어로젤 n = 1.03 · cos θ = 1/(nβ)", range: 8 },
-      { pos: IP.clone().add(new THREE.Vector3(-1.0, 1.55, -0.4)), text: "전자기 열량계", sub: "PbWO₄ 결정 · 전자·광자를 멈춘다", range: 10 },
-      { pos: IP.clone().add(new THREE.Vector3(-2.2, 2.45, -0.3)), text: "하드론 열량계", sub: "황동 + 섬광체", range: 12 },
-      { pos: IP.clone().add(new THREE.Vector3(-3.2, 3.1, -0.4)), text: "초전도 솔레노이드 3.8 T", sub: "대전 입자의 비적을 휘게 해 운동량을 잰다", range: 15 },
-      { pos: IP.clone().add(new THREE.Vector3(-5.0, 5.9, -0.8)), text: "뮤온 검출기 · 철 요크", sub: "뮤온만 여기까지 뚫고 나온다", range: 22 },
-    );
   }
 
   /** 사건 하나를 화면 비적·탑으로 만든다 */
@@ -378,7 +421,8 @@ export class DetectorView {
         const d = end.clone().normalize();
         this.pending.push({ t: 0.05, fn: () => this.sparks.burst(IP.clone(), d, 40, 2.2, 0.12, 5, 1.6) });
       }
-    this.pending.push({ t: 0.0, fn: () => (this.flash.intensity = 35) });
+    // 다발을 타고 안에 있을 때는 가까운 벽이 하얗게 타므로 섬광을 약하게
+    this.pending.push({ t: 0.0, fn: () => (this.flash.intensity = this.trackMat.uniforms.uNear.value > 0 ? 4 : 35) });
   }
 
   private cherenkov(p: THREE.Vector3, dir: THREE.Vector3, th: number, pmag: number) {
@@ -462,15 +506,15 @@ export class DetectorView {
   }
 
   /** 오래된 사건을 흐리게 */
+  /** 다발 타고 달리기: 가까운 비적을 흐리게 하고 비적 점(작은 상자)을 숨긴다 */
+  setRide(on: boolean) {
+    this.trackMat.uniforms.uNear.value = on ? 1 : 0;
+    if (this.hitMesh) this.hitMesh.visible = !on;
+  }
+
   fade(f: number) {
     this.trackMat.uniforms.uFade.value = f;
   }
-}
-
-function angleKept(a: number) {
-  let x = a;
-  while (x < KEEP_A0) x += 2 * Math.PI;
-  return x <= KEEP_A1;
 }
 
 /** 사건 JSON → 화면 사건 (방위각 φ 만큼 돌림 = 파동함수 붕괴로 정해진 방향) */

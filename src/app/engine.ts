@@ -273,7 +273,8 @@ export class Engine {
    * (예전처럼 세계 좌표로 늦게 따라가면 40 m 이상 뒤처져 곡선에서 고리 안쪽 벽을 뚫고 지나갔다)
    * 다발 속도를 추정해 앞서 나가게 하고, 시작할 때는 지금 시점에서 부드럽게 붙는다.
    * 카메라는 장치 위(빔에서 약 1.2 m)에 둔다 — 쌍극 자석 저온 용기(반지름 0.58 m)·RF 저온 용기(0.95 m) 밖.
-   * 검출기 동굴에서는 끝뚜껑 구멍(0.4 m) 앞에서 빔 바로 위 0.3 m(규소 층 0.25 m 와 0.34 m 사이)로 내려간다.
+   * 검출기 동굴에 들어서면 빔 축 위로 내려가 다발 바로 뒤에서 정면을 본다.
+   * 이때 동굴 안 빔관·깔때기와 붉은 끝뚜껑은 숨기고, 절개로 떼어 낸 쪽은 붙여 닫힌 원통 굴을 지난다.
    */
   private startRide(dur: number) {
     const w = this.world;
@@ -310,9 +311,9 @@ export class Engine {
       sCam += vS * dt + wrap(raw - sCam) * (1 - Math.exp(-dt * 3));
       sCam = ((sCam % CIRC) + CIRC) % CIRC;
       const sc = sCam - 3.6;
-      // 검출기 끝뚜껑(IP 에서 6.6~9.2 m)에 닿기 전에 빔 쪽으로 다 내려온다
-      const f = smooth(11.2, 9.5, Math.abs(wrap(sc - S_IP)));
-      at(sc, 0.25 * (1 - f), BEAM_Y + 1.15 - 0.85 * f, pos);
+      // 동굴 벽(IP 에서 15 m)을 지나면 빔 축으로 내려오고, 나갈 때 다시 자석 위로 올라간다
+      const f = smooth(14.6, 10.5, Math.abs(wrap(sc - S_IP)));
+      at(sc, 0.25 * (1 - f), BEAM_Y + 1.15 * (1 - f), pos);
       at(sCam + 5, 0, BEAM_Y, tgt);
       tb = Math.min(1, tb + dt / blendDur);
       if (tb < 1) {
@@ -565,10 +566,16 @@ export class Engine {
     this.sparks.update(dt, cam, h);
     this.detector.update(dt);
     this.quantum.update(dt);
-    if (this.currentShot === "ride") {
+    const riding = this.currentShot === "ride";
+    if (riding) {
       // 타고 가는 중: 충돌점의 파동 구름 속으로 들어가면 화면이 하얗게 덮이므로 숨긴다
       this.quantum.group.visible = false;
     }
+    // 절개로 떼어 낸 쪽을 붙여, 검출기 안을 닫힌 원통 굴처럼 지나가게 한다
+    this.detector.cutFill.visible = riding;
+    this.detector.endcaps.visible = !riding;
+    this.detector.setRide(riding);
+    for (const m of this.machine.cavernPipes) m.visible = !riding;
     this.updateLabels();
     W.render();
   }
@@ -604,7 +611,9 @@ export class Engine {
     const v = new THREE.Vector3();
     for (const { el, l } of this.labelEls) {
       const d = cam.position.distanceTo(l.pos);
-      if (!this.showLabels || d > l.range || d < 0.8) {
+      // 타고 가는 중에는 검출기 이름표가 화면 가운데를 가리므로 숨긴다
+      const hide = this.currentShot === "ride" && this.detector.labels.includes(l);
+      if (!this.showLabels || hide || d > l.range || d < 0.8) {
         el.style.display = "none";
         continue;
       }
