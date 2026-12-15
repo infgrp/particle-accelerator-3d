@@ -11,6 +11,19 @@
   * 붕괴 각: Z/γ* → f f̄ 는 1 + cos²θ, H 는 스핀 0 이라 등방
             W → ℓν 는 V−A: 양성자–반양성자에서 W⁺ 의 ℓ⁺ 는 (1 − cos θ*)², W⁻ 의 ℓ⁻ 는 (1 + cos θ*)² (θ* = 양성자 방향과의 각)
             t → W b 의 W 는 세로 편극 F₀ = 0.70, 왼손 F_L = 0.30 → ℓ 각분포 ¾F₀ sin²θ + ⅜F_L (1 − cos θ)² (t 정지계에서 본 W 방향 기준)
+  * 초기 상태 복사: β k^(β−1) · σ(s(1 − k)) (β ≈ 0.108) 에서 광자 에너지 비율 k 를 뽑는다
+  * e⁺e⁻ → f f̄ (LEP1): γ·Z 교환 나무 수준 헬리시티 진폭 (sin²θ_W = 0.2312)
+            dσ/dcos θ ∝ (1 + cos θ)² (|A_LL|² + |A_RR|²) + (1 − cos θ)² (|A_LR|² + |A_RL|²)
+            → Z 봉우리의 앞뒤 비대칭(뮤온 A_FB ≈ 0.017, b 쿼크 ≈ 0.10)이 저절로 나온다
+            바바 산란 e⁺e⁻ → e⁺e⁻ 는 t 채널(γ, Z)을 더한다: 같은 헬리시티 진폭에 1/t 항, LR 에는 s²|1/t + …|² 항
+            → 앞쪽으로 크게 쏠린다. 검출기 안(|cos θ| < 0.9)에 들어오는 사건만 만든다
+            쿼크 맛은 Z 부분 폭 비(N_c (g_L² + g_R²))로 고른다
+  * τ 붕괴 (PDG 붕괴 비): e νν 17.8 %, μ νν 17.4 %, π ν 10.8 %, K ν 0.7 %, ρ(ππ⁰) ν 25.5 %,
+            a₁ → π 2π⁰ ν 9.3 %, a₁ → 3π ν 9.0 %, 3π π⁰ ν 4.6 % (나머지 4.9 % 는 비율대로 나눔)
+            렙톤 갈래는 미셸 스펙트럼, 하드론 갈래는 브라이트–비그너 ρ(775) · a₁(1230)
+            τ 편극: Z → ττ 는 P_τ = −0.147 (τ⁺ 는 반대 헬리시티), W → τν 는 완전 편극
+            τ 정지계 각분포 1 + α h cos θ, α = (m_τ² − 2m²)/(m_τ² + 2m²) (π: 1, ρ: 0.45, a₁: 0.12)
+            (τ 비행 거리 ≈ 2 mm 는 검출기 크기에 비해 작아 꼭짓점은 충돌점에 둔다)
   * e⁺e⁻ → W⁺W⁻ (LEP2): t 채널 ν 교환 때문에 W⁻ 가 전자 방향으로 몰린다, dσ/dcos θ ∝ 1/(1 + β² − 2β cos θ)
             W 붕괴 비: e·μ 각 10.8 %, τ 10.8 %, 쿼크 67.6 %
   * 파톤 운동량 비율 x: 양성자 PDF 꼴 x^-1.3 (1-x)^3 에서 뽑아 세로 방향 부스트
@@ -34,7 +47,7 @@ M = {"e": 0.000511, "mu": 0.10566, "tau": 1.77686, "pi": 0.13957, "pi0": 0.13498
 PDG = {"e-": 11, "e+": -11, "mu-": 13, "mu+": -13, "tau-": 15, "tau+": -15, "nu": 12, "nubar": -12,
        "gamma": 22, "pi+": 211, "pi-": -211, "pi0": 111, "K+": 321, "K-": -321, "p": 2212, "pbar": -2212,
        "n": 2112, "Z": 23, "W+": 24, "W-": -24, "H": 25, "t": 6, "tbar": -6, "b": 5, "bbar": -5,
-       "q": 1, "qbar": -1, "g": 21}
+       "q": 1, "qbar": -1, "g": 21, "nu_e": 12, "nu_mu": 14, "nu_tau": 16}
 
 MZ, GZ = 91.1876, 2.4952
 MW, GW = 80.377, 2.085
@@ -82,11 +95,13 @@ def frame(axis):
     return t, np.cross(a, t), a
 
 
-def two_body(M0, m1, m2, cos_law=False, ang=None, axis=None):
+def two_body(M0, m1, m2, cos_law=False, ang=None, axis=None, cfix=None):
     """정지계 2체 붕괴. 1번 입자의 극각 분포:
-    cos_law → 1+cos²θ (빔 축), ang=(w, wmax) → w(cos θ) (axis 기준, 없으면 빔 축), 둘 다 없으면 등방."""
+    cfix → 정해 둔 cos θ, cos_law → 1+cos²θ (빔 축), ang=(w, wmax) → w(cos θ) (axis 기준, 없으면 빔 축), 셋 다 없으면 등방."""
     p = np.sqrt(max((M0**2 - (m1 + m2) ** 2) * (M0**2 - (m1 - m2) ** 2), 0)) / (2 * M0)
-    if cos_law:
+    if cfix is not None:
+        c = cfix
+    elif cos_law:
         c = sample_cos(lambda c: 1 + c * c, 2.0)
     elif ang is not None:
         c = sample_cos(*ang)
@@ -99,9 +114,9 @@ def two_body(M0, m1, m2, cos_law=False, ang=None, axis=None):
     return lv(m1, p * d), lv(m2, -p * d)
 
 
-def decay(parent4, m1, m2, cos_law=False, ang=None, axis=None):
+def decay(parent4, m1, m2, cos_law=False, ang=None, axis=None, cfix=None):
     """parent4 정지계에서 2체 붕괴 후 실험실로. axis 는 실험실 방향 벡터(정지계에서도 같은 방향으로 본다)."""
-    a, b = two_body(np.sqrt(max(parent4[0] ** 2 - parent4[1:] @ parent4[1:], 1e-12)), m1, m2, cos_law, ang, axis)
+    a, b = two_body(np.sqrt(max(parent4[0] ** 2 - parent4[1:] @ parent4[1:], 1e-12)), m1, m2, cos_law, ang, axis, cfix)
     beta = parent4[1:] / parent4[0]
     return boost(a, beta), boost(b, beta)
 
@@ -333,13 +348,175 @@ def pp_dijet(rs):
 
 # ── 전자–양전자 과정 ──
 
+# ── e⁺e⁻ → f f̄ : γ · Z 헬리시티 진폭 ──
+SW2 = 0.2312
+_SC = np.sqrt(SW2 * (1 - SW2))
+# 페르미온 (T3, Q, N_c)
+FERM = {"e": (-0.5, -1.0, 1), "mu": (-0.5, -1.0, 1), "tau": (-0.5, -1.0, 1),
+        "u": (0.5, 2 / 3, 3), "c": (0.5, 2 / 3, 3), "d": (-0.5, -1 / 3, 3), "s": (-0.5, -1 / 3, 3), "b": (-0.5, -1 / 3, 3)}
+
+
+def gZ(f, chir):
+    T3, Q, _ = FERM[f]
+    return ((T3 if chir == "L" else 0.0) - Q * SW2) / _SC
+
+
+def ff_weight(c, s, f):
+    """e⁻ 방향과 f 사이 각 cos θ 에서 dσ/dcos θ (공통 상수 뺌). f == "e" 이면 t 채널 포함(바바)."""
+    Qe, Qf = -1.0, FERM[f][1]
+    t = -s * (1 - c) / 2
+    w = 0.0
+    for i in "LR":
+        for j in "LR":
+            As = Qe * Qf / s + gZ("e", i) * gZ(f, j) / (s - MZ**2 + 1j * MZ * GZ)
+            At = (Qe * Qe / t + gZ("e", i) * gZ("e", j) / (t - MZ**2)) if f == "e" else 0.0
+            if i == j:
+                w += (1 + c) ** 2 * abs(As + At) ** 2
+            else:
+                w += (1 - c) ** 2 * abs(As) ** 2 + (4 * abs(At) ** 2 if f == "e" else 0.0)
+    return w * (FERM[f][2])
+
+
+def ff_cos(s, f, cmax=1.0):
+    cs = np.linspace(-cmax, cmax, 401)
+    wmax = max(ff_weight(c, s, f) for c in cs) * 1.05
+    while True:
+        c = rng.uniform(-cmax, cmax)
+        if rng.uniform(0, wmax) < ff_weight(c, s, f):
+            return c
+
+
+def quark_flavor(s):
+    fl = ["u", "d", "s", "c", "b"]
+    w = np.array([ff_weight(0.0, s, q) + ff_weight(0.5, s, q) + ff_weight(-0.5, s, q) for q in fl])
+    return fl[rng.choice(5, p=w / w.sum())]
+
+
+# ── τ 붕괴 ──
+TAU_MODES = [("e", 17.82), ("mu", 17.39), ("pi", 10.82), ("K", 0.696), ("rho", 25.49),
+             ("a1_1", 9.26), ("a1_3", 8.99), ("3pi_pi0", 4.62)]
+_TW = np.array([m[1] for m in TAU_MODES])
+_TW /= _TW.sum()
+MRHO, GRHO, MA1, GA1 = 0.7753, 0.1474, 1.230, 0.420
+P_TAU_Z = -0.147
+
+
+def add_pi0(ev, p4, parent):
+    i = ev.add(PDG["pi0"], p4, parent, 0)
+    g1, g2 = decay(p4, 0.0, 0.0)
+    ev.add(PDG["gamma"], g1, i)
+    ev.add(PDG["gamma"], g2, i)
+
+
+def add_rho(ev, r4, parent, charged, q):
+    """ρ → π π (ρ± → π± π⁰, ρ⁰ → π⁺π⁻). 각분포는 ρ 스핀이 정해지지 않은 평균 → 등방."""
+    if charged:
+        a, b = decay(r4, M["pi"], M["pi0"])
+        ev.add(PDG["pi+"] * q, a, parent)
+        add_pi0(ev, b, parent)
+    else:
+        a, b = decay(r4, M["pi"], M["pi"])
+        ev.add(PDG["pi+"], a, parent)
+        ev.add(PDG["pi-"], b, parent)
+
+
+def tau_decay(ev, t4, it, q, h):
+    """τ^q (q = ±1) 붕괴. h = 실효 헬리시티 (τ⁻ 의 헬리시티, τ⁺ 는 부호를 바꿔 넣는다): 대전 생성물이 h 쪽으로 쏠린다."""
+    mode = TAU_MODES[rng.choice(len(TAU_MODES), p=_TW)][0]
+    mt = M["tau"]
+    ax = t4[1:]
+    nut = PDG["nu_tau"] * (-q)          # τ⁻ → ν_τ, τ⁺ → ν̄_τ
+    if mode in ("e", "mu"):
+        # 미셸 스펙트럼 (질량 무시): dΓ ∝ x²[(3 − 2x) + h (1 − 2x) cos θ]
+        while True:
+            x, c = rng.uniform(0, 1), rng.uniform(-1, 1)
+            if rng.uniform(0, 2.0) < x * x * ((3 - 2 * x) + h * (1 - 2 * x) * c):
+                break
+        El = max(x * mt / 2, M[mode] * 1.001)
+        pl = np.sqrt(El * El - M[mode] ** 2)
+        e1, e2, e3 = frame(ax)
+        ph = rng.uniform(0, 2 * np.pi)
+        sn = np.sqrt(1 - c * c)
+        d = sn * np.cos(ph) * e1 + sn * np.sin(ph) * e2 + c * e3
+        l_rest = lv(M[mode], pl * d)
+        nn_rest = np.array([mt - El, *(-pl * d)])                 # ν ν̄ 쌍
+        n1, n2 = decay(nn_rest, 0.0, 0.0)
+        beta = t4[1:] / t4[0]
+        ev.add(PDG[mode + ("-" if q < 0 else "+")], boost(l_rest, beta), it)
+        ev.add(nut, boost(n1, beta), it)
+        ev.add((PDG["nu_e"] if mode == "e" else PDG["nu_mu"]) * q, boost(n2, beta), it)  # τ⁻ → ν̄_ℓ
+        return
+    if mode in ("pi", "K"):
+        mh = M[mode]
+    elif mode == "rho":
+        mh = bw(MRHO, GRHO, 2 * M["pi"] + 0.01, mt - 0.01)
+    elif mode in ("a1_1", "a1_3"):
+        mh = bw(MA1, GA1, MRHO, mt - 0.01)
+    else:
+        mh = rng.uniform(3 * M["pi"] + M["pi0"] + 0.02, mt - 0.02)
+    al = (mt**2 - 2 * mh**2) / (mt**2 + 2 * mh**2)
+    H, nu = decay(t4, mh, 0.0, ang=(lambda c: 1 + al * h * c, 1 + abs(al)), axis=ax)
+    ev.add(nut, nu, it)
+    if mode == "pi":
+        ev.add(PDG["pi+"] * q, H, it)
+    elif mode == "K":
+        ev.add(PDG["K+"] * q, H, it)
+    elif mode == "rho":
+        add_rho(ev, H, it, True, q)
+    elif mode == "a1_1":                 # a₁⁻ → ρ⁻ π⁰
+        mr = bw(MRHO, GRHO, 2 * M["pi"] + 0.01, mh - M["pi0"] - 0.005)
+        r, p0 = decay(H, mr, M["pi0"])
+        add_rho(ev, r, it, True, q)
+        add_pi0(ev, p0, it)
+    elif mode == "a1_3":                 # a₁⁻ → ρ⁰ π⁻
+        mr = bw(MRHO, GRHO, 2 * M["pi"] + 0.01, mh - M["pi"] - 0.005)
+        r, pc = decay(H, mr, M["pi"])
+        add_rho(ev, r, it, False, q)
+        ev.add(PDG["pi+"] * q, pc, it)
+    else:                                # 3π π⁰ : ρ⁰ ρ⁻ 위상 공간
+        while True:
+            m1 = rng.uniform(2 * M["pi"], mh - M["pi"] - M["pi0"])
+            m2 = rng.uniform(M["pi"] + M["pi0"], mh - m1)
+            if m1 + m2 < mh:
+                break
+        r0, rc = decay(H, m1, m2)
+        add_rho(ev, r0, it, False, q)
+        add_rho(ev, rc, it, True, q)
+
+
+_SIG = {}
+
+
+def sigma_hat(s, f):
+    """f f̄ 전체 단면적 (상대값): σ(s) ∝ s ∫ w(cos θ) dcos θ  (바바는 |cos θ| < 0.9)."""
+    cm = 0.9 if f == "e" else 1.0
+    cs = np.linspace(-cm, cm, 61)
+    return s * np.trapezoid([ff_weight(c, s, f) for c in cs], cs)
+
+
+def isr_k(rs, f):
+    """초기 상태 복사: 광자가 빔 에너지 비율 k 를 가져갈 확률 ∝ β k^(β−1) · σ(s(1−k)) (지수화한 연한 광자 근사).
+    β = (2α/π)(ln(s/m_e²) − 1) ≈ 0.108. Z 봉우리에서는 k 가 크면 σ 가 급히 줄어 드물다."""
+    s = rs * rs
+    beta = 2 / 137.036 / np.pi * (np.log(s / M["e"] ** 2) - 1)
+    if f not in _SIG:
+        ks = np.linspace(0, 0.95, 400)
+        sig = np.array([sigma_hat(s * (1 - k), f) for k in ks])
+        _SIG[f] = (ks, sig, sig.max() * 1.02)
+    ks, sig, smax = _SIG[f]
+    while True:
+        k = rng.uniform() ** (1 / beta)
+        if k < 0.95 and rng.uniform(0, smax) < np.interp(k, ks, sig):
+            return k
+
+
 def ee_ff(rs, kind):
     """e+e- → Z/γ* → f f̄  (초기 상태 복사 ISR 포함)."""
     ev = Event("Z_" + kind, rs)
-    # ISR: 빔 축 방향으로 광자 하나가 에너지 비율 k 를 가져간다 (k^-1 분포)
-    k = 0.0
-    if rng.uniform() < 0.35:
-        k = min(0.5, 10 ** rng.uniform(-3, np.log10(0.5)))
+    fz = {"mumu": "mu", "ee": "e", "tautau": "tau"}.get(kind, "d")
+    k = isr_k(rs, fz)
+    if k < 1e-3:          # 45 MeV 보다 작은 광자는 보이지 않으므로 뺀다
+        k = 0.0
     sp = rs * np.sqrt(1 - k)
     zsign = 1 if rng.uniform() < 0.5 else -1
     if k > 0:
@@ -348,18 +525,23 @@ def ee_ff(rs, kind):
     Zrest = np.array([sp, 0, 0, 0.0])
     Z = boost(Zrest, beta)
     iz = ev.add(PDG["Z"], Z, -1, 0)
+    s_hat = sp * sp
+    E_AXIS = np.array([0, 0, -1.0])          # 전자 빔 방향 (빔 1 = 양전자가 +z)
     if kind in ("mumu", "ee", "tautau"):
         l = {"mumu": "mu", "ee": "e", "tautau": "tau"}[kind]
-        a, b = decay(Z, M[l], M[l], cos_law=True)
+        c = ff_cos(s_hat, l, 0.9 if l == "e" else 1.0)
+        a, b = decay(Z, M[l], M[l], cfix=c, axis=E_AXIS)
         ia = ev.add(PDG[l + "-"], a, iz, 0 if l == "tau" else 1)
         ib = ev.add(PDG[l + "+"], b, iz, 0 if l == "tau" else 1)
         if l == "tau":
-            for t4, it, s in ((a, ia, -1), (b, ib, 1)):
-                c, nu = decay(t4, M["pi"], 0.0)
-                ev.add(PDG["pi+"] * s, c, it)
-                ev.add(PDG["nu"] * -s, nu, it)
+            # Z → τ⁺τ⁻ : τ⁻ 헬리시티 h (평균 P_τ), τ⁺ 는 반대 헬리시티 → 실효 h 는 둘 다 같다
+            h = 1 if rng.uniform() < (1 + P_TAU_Z) / 2 else -1
+            tau_decay(ev, a, ia, -1, h)
+            tau_decay(ev, b, ib, +1, h)
     else:
-        a, b = decay(Z, M["q"], M["q"], cos_law=True)
+        fq = quark_flavor(s_hat)
+        c = ff_cos(s_hat, fq)
+        a, b = decay(Z, M["q"], M["q"], cfix=c, axis=E_AXIS)
         # 가끔 글루온 방출 → 3제트
         if rng.uniform() < 0.25:
             frac = rng.uniform(0.15, 0.4)
@@ -399,10 +581,9 @@ def ee_WW(rs):
             # τ ν, τ → π ν
             a, nu = decay(Wv, M["tau"], 0.0, ang=WW_LEP, axis=Wv[1:])
             it = ev.add(PDG["tau+"] if s > 0 else PDG["tau-"], a, iw, 0)
-            ev.add(PDG["nu"] * s, nu, iw)
-            c, nu2 = decay(a, M["pi"], 0.0)
-            ev.add(PDG["pi+"] * s, c, it)
-            ev.add(PDG["nu"] * -s, nu2, it)
+            ev.add(PDG["nu_tau"] * s, nu, iw)
+            # W 에서 나온 τ⁻ 는 왼손(h = −1), τ⁺ 는 오른손 → 실효 h = −1
+            tau_decay(ev, a, it, s, -1)
         else:
             q1, q2 = decay(Wv, M["q"], M["q"])
             i1 = ev.add(PDG["q"], q1, iw, 0)
