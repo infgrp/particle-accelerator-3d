@@ -478,6 +478,7 @@ export function App() {
               {toast.met > 5 && ` · 사라진 E_T ${toast.met.toFixed(0)} GeV`}
             </span>
           )}
+          {toast.tauL?.length > 0 && <span>τ 비행 거리 {toast.tauL.map((L) => (L * 1000).toFixed(2) + " mm").join(" · ")} (cτ = 87 μm × βγ)</span>}
           {toast.masses.mll && <span>m(ℓℓ) = {toast.masses.mll.toFixed(1)} GeV</span>}
           {toast.masses.myy && <span>m(γγ) = {toast.masses.myy.toFixed(1)} GeV</span>}
           {toast.masses.m4l && <span>m(4ℓ) = {toast.masses.m4l.toFixed(1)} GeV</span>}

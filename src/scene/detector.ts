@@ -22,6 +22,8 @@ export interface EvParticle {
   m: number;
   q: number;
   kind: "e" | "mu" | "gamma" | "had" | "nhad" | "nu";
+  /** 생성 꼭짓점 [m] (충돌점 기준 화면 좌표) — τ 붕괴 생성물만 0 이 아니다 */
+  v: THREE.Vector3;
 }
 
 export interface EventView {
@@ -31,6 +33,8 @@ export interface EventView {
   towers: { dir: THREE.Vector3; E: number; em: boolean; src?: number }[];
   met: THREE.Vector3;
   masses: { mll?: number; myy?: number; m4l?: number; mjj?: number };
+  /** τ 비행 거리 [m] (붕괴 꼭짓점까지) */
+  tauL: number[];
 }
 
 const KIND_COL: Record<EvParticle["kind"], number> = {
@@ -522,9 +526,18 @@ export class DetectorView {
 /** 대전 입자가 열량계 앞면(반지름 rFront, 끝면 |x| = 2.9 m)에 닿는 점 — 균일한 솔레노이드 장 속 나선.
  *  운동량 방위각은 회전각 α 만큼 돌고(q > 0 이면 줄어듦, wasm trace 와 같은 방향), 위치는 그 절반 방향의 현을 따라간다.
  *  닿지 못하고 비적 검출기 안에서 맴돌기만 하면 null (열량계에 에너지를 남기지 않는다). 중성 입자는 처음 방향 그대로. */
-export function caloImpact(p: THREE.Vector3, q: number, rFront: number): THREE.Vector3 | null {
+export function caloImpact(p: THREE.Vector3, q: number, rFront: number, v = new THREE.Vector3()): THREE.Vector3 | null {
   const pt = Math.hypot(p.y, p.z);
-  if (q === 0 || pt < 1e-6) return p.clone();
+  if (q === 0 || pt < 1e-6) {
+    // 곧게 가는 입자: 꼭짓점 v 에서 원통 r = rFront 또는 끝면 |x| = 2.9 까지
+    const d = p.clone().normalize();
+    const a = d.y * d.y + d.z * d.z,
+      b = 2 * (v.y * d.y + v.z * d.z),
+      c = v.y * v.y + v.z * v.z - rFront * rFront;
+    const sR = a > 1e-12 ? (-b + Math.sqrt(Math.max(b * b - 4 * a * c, 0))) / (2 * a) : Infinity;
+    const sX = Math.abs(d.x) > 1e-9 ? (Math.sign(d.x) * 2.9 - v.x) / d.x : Infinity;
+    return v.clone().addScaledVector(d, Math.min(sR, sX));
+  }
   const R = pt / (0.299792458 * B_SOL);
   const tanL = Math.abs(p.x) / pt;
   const aEnd = tanL > 1e-9 ? 2.9 / (tanL * R) : Infinity;
@@ -533,7 +546,8 @@ export function caloImpact(p: THREE.Vector3, q: number, rFront: number): THREE.V
   if (!isFinite(a) || R * a * Math.sqrt(1 + tanL * tanL) > 200) return null;
   const phi = Math.atan2(p.z, p.y) - Math.sign(q) * (a / 2);
   const r = 2 * R * Math.sin(a / 2);
-  return new THREE.Vector3(Math.sign(p.x) * R * a * tanL, r * Math.cos(phi), r * Math.sin(phi));
+  // 꼭짓점이 충돌점에서 몇 mm 떨어진 경우(τ 붕괴)는 같은 나선을 그만큼 옮긴 근사
+  return new THREE.Vector3(Math.sign(p.x) * R * a * tanL, r * Math.cos(phi), r * Math.sin(phi)).add(v);
 }
 
 /** 계산된 비적(x, y, z, E 네 개씩)이 반지름 rFront 또는 끝면 |x| = 2.9 m 에 처음 닿는 점. 못 닿으면 null */
@@ -556,18 +570,25 @@ export function buildEvent(raw: { proc: string; p: number[][] }, phi: number, sm
     const [pdg, px0, py0, pz, E] = q;
     const px = c * px0 - s * py0,
       py = s * px0 + c * py0;
+    // 생성 꼭짓점 (물리 x, y, z [m]) — 없으면 충돌점
+    const vx0 = q[7] ?? 0,
+      vy0 = q[8] ?? 0,
+      vz = q[9] ?? 0;
+    const vx = c * vx0 - s * vy0,
+      vy = s * vx0 + c * vy0;
+    const v = new THREE.Vector3(vz, vy, -vx);
     const cl = classify(pdg);
     // 물리 좌표 (x, y, z = 빔 1 방향) → 화면 (x = 빔 1 방향, y = 위, z) — 오른손 좌표계를 지키려면 z_화면 = −x_물리
     const p = new THREE.Vector3(pz, py, -px);
-    parts.push({ pdg, p, E, m: cl.m, q: cl.q, kind: cl.kind });
+    parts.push({ pdg, p, E, m: cl.m, q: cl.q, kind: cl.kind, v });
     if (cl.kind === "nu") met.add(new THREE.Vector3(0, py, -px));
     else if (cl.kind === "e" || cl.kind === "gamma") {
       // 전자기 샤워는 결정 앞면(r 1.30)에서 시작한다
-      const d = caloImpact(p, cl.q, 1.3);
+      const d = caloImpact(p, cl.q, 1.3, v);
       if (d) towers.push({ dir: d, E: E * (smear ? 1 + 0.02 * gauss() : 1), em: true, src: parts.length - 1 });
     } else if (cl.kind === "had" || cl.kind === "nhad") {
       // 하드론 탑은 하드론 열량계 앞면(r 1.80)에 닿는 방향, 거기까지 못 가면 결정 열량계(r 1.30)에 남는다
-      const d = caloImpact(p, cl.q, 1.8) ?? caloImpact(p, cl.q, 1.3);
+      const d = caloImpact(p, cl.q, 1.8, v) ?? caloImpact(p, cl.q, 1.3, v);
       if (d) towers.push({ dir: d, E: E * (smear ? 1 + 0.08 * gauss() : 1), em: false, src: parts.length - 1 });
     }
   }
@@ -588,5 +609,12 @@ export function buildEvent(raw: { proc: string; p: number[][] }, phi: number, sm
   if (lep.length >= 2) masses.mll = mass(lep.slice(0, 2));
   if (lep.length >= 4) masses.m4l = mass(lep.slice(0, 4));
   if (pho.length >= 2) masses.myy = mass(pho.slice(0, 2));
-  return { proc: raw.proc, particles: parts, towers, met, masses };
+  // τ 비행 거리: τ 의 딸 입자 꼭짓점까지
+  const tauL: number[] = [];
+  raw.p.forEach((q, i) => {
+    if (Math.abs(q[0]) !== 15) return;
+    const d = raw.p.find((r) => r[5] === i && r.length >= 10);
+    if (d) tauL.push(Math.hypot(d[7], d[8], d[9]));
+  });
+  return { proc: raw.proc, particles: parts, towers, met, masses, tauL };
 }

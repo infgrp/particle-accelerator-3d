@@ -23,7 +23,7 @@
             렙톤 갈래는 미셸 스펙트럼, 하드론 갈래는 브라이트–비그너 ρ(775) · a₁(1230)
             τ 편극: Z → ττ 는 P_τ = −0.147 (τ⁺ 는 반대 헬리시티), W → τν 는 완전 편극
             τ 정지계 각분포 1 + α h cos θ, α = (m_τ² − 2m²)/(m_τ² + 2m²) (π: 1, ρ: 0.45, a₁: 0.12)
-            (τ 비행 거리 ≈ 2 mm 는 검출기 크기에 비해 작아 꼭짓점은 충돌점에 둔다)
+            τ 는 cτ = 87.03 μm × βγ × 지수 분포 만큼 날아가 붕괴한다 (LEP 에서 평균 2.2 mm) → 붕괴 꼭짓점을 JSON 에 싣는다
   * e⁺e⁻ → W⁺W⁻ (LEP2): t 채널 ν 교환 때문에 W⁻ 가 전자 방향으로 몰린다, dσ/dcos θ ∝ 1/(1 + β² − 2β cos θ)
             W 붕괴 비: e·μ 각 10.8 %, τ 10.8 %, 쿼크 67.6 %
   * 파톤 운동량 비율 x: 양성자 PDF 꼴 x^-1.3 (1-x)^3 에서 뽑아 세로 방향 부스트
@@ -134,14 +134,21 @@ class Event:
     def __init__(self, proc, sqrt_s):
         self.proc, self.sqrt_s = proc, sqrt_s
         self.parts = []   # [pdg, px, py, pz, E, parent, status(0=중간,1=최종)]
+        self.vtx = {}     # 입자 번호 → 생성 꼭짓점 (x, y, z) [m] (없으면 충돌점)
 
     def add(self, pdg, p4, parent=-1, final=1):
         self.parts.append([int(pdg), *map(float, p4[1:]), float(p4[0]), parent, final])
         return len(self.parts) - 1
 
     def to_json(self):
-        return {"proc": self.proc, "rs": round(self.sqrt_s, 3),
-                "p": [[q[0], round(q[1], 3), round(q[2], 3), round(q[3], 3), round(q[4], 3), q[5], q[6]] for q in self.parts]}
+        """한 입자 = [pdg, px, py, pz, E, 부모, 최종?] — 충돌점이 아닌 곳에서 생긴 입자는 뒤에 꼭짓점 x, y, z [m] 를 붙인다."""
+        rows = []
+        for i, q in enumerate(self.parts):
+            r = [q[0], round(q[1], 3), round(q[2], 3), round(q[3], 3), round(q[4], 3), q[5], q[6]]
+            if i in self.vtx:
+                r += [round(float(v), 7) for v in self.vtx[i]]
+            rows.append(r)
+        return {"proc": self.proc, "rs": round(self.sqrt_s, 3), "p": rows}
 
 
 # ── 제트 조각화 ──
@@ -420,7 +427,22 @@ def add_rho(ev, r4, parent, charged, q):
         ev.add(PDG["pi-"], b, parent)
 
 
+C_TAU = 87.03e-6   # τ 의 cτ [m] (PDG: τ = 290.3 fs)
+
+
 def tau_decay(ev, t4, it, q, h):
+    """τ 를 날려 보낸 뒤 붕괴: 비행 거리 L = βγ cτ · (지수 분포), 방향 = τ 운동량.
+    LEP 의 45.6 GeV τ 는 βγ ≈ 25.7 → 평균 2.2 mm. 붕괴로 생긴 입자(손자까지)는 모두 그 꼭짓점에서 출발한다."""
+    n0 = len(ev.parts)
+    _tau_products(ev, t4, it, q, h)
+    p3 = t4[1:]
+    L = np.linalg.norm(p3) / M["tau"] * C_TAU * rng.exponential(1.0)
+    v = np.array(ev.vtx.get(it, (0.0, 0.0, 0.0))) + L * p3 / np.linalg.norm(p3)
+    for i in range(n0, len(ev.parts)):
+        ev.vtx[i] = tuple(v)
+
+
+def _tau_products(ev, t4, it, q, h):
     """τ^q (q = ±1) 붕괴. h = 실효 헬리시티 (τ⁻ 의 헬리시티, τ⁺ 는 부호를 바꿔 넣는다): 대전 생성물이 h 쪽으로 쏠린다."""
     mode = TAU_MODES[rng.choice(len(TAU_MODES), p=_TW)][0]
     mt = M["tau"]

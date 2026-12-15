@@ -31,7 +31,9 @@ export interface EventRecord {
   towers: { eta: number; phi: number; E: number; em: boolean }[];
   feyn: string;
   /** 최종 입자 (화면 좌표: x = 빔 축, y = 위, z = 가로) — 안개상자 사진용 */
-  parts: { pdg: number; q: number; m: number; kind: string; p: [number, number, number]; E: number }[];
+  parts: { pdg: number; q: number; m: number; kind: string; p: [number, number, number]; E: number; v: [number, number, number] }[];
+  /** τ 비행 거리 [m] */
+  tauL: number[];
   machine: string;
 }
 
@@ -451,7 +453,7 @@ export class Engine {
     const stopR = (k: EvParticle["kind"]) => (k === "mu" ? 7.3 : k === "e" || k === "gamma" ? 1.5 : 1.95);
     const stopX = (k: EvParticle["kind"]) => (k === "mu" ? 7.6 : k === "e" || k === "gamma" ? 3.0 : 3.2);
     const trP = this.acc.trace(
-      charged.map((p) => [p.p.x, p.p.y, p.p.z, p.q, p.m, stopR(p.kind), stopX(p.kind)]),
+      charged.map((p) => [p.p.x, p.p.y, p.p.z, p.q, p.m, stopR(p.kind), stopX(p.kind), p.v.x, p.v.y, p.v.z]),
       { bsol: B_SOL, rsol: R_SOL, ironIn: IRON_IN, ironOut: IRON_OUT, ds: 0.01 },
     );
     const label = pick.boson === "Z" ? "Z" : pick.boson === "H" ? "H" : pick.boson;
@@ -488,7 +490,7 @@ export class Engine {
       });
       const ev: EventView = {
         ...base,
-        particles: base.particles.map((p) => ({ ...p, p: rot(p.p) })),
+        particles: base.particles.map((p) => ({ ...p, p: rot(p.p), v: rot(p.v) })),
         towers: towers0
           .filter((t) => Math.abs(t.dir.x) / t.dir.length() < 0.993 && t.E > 0.4)
           .map((t) => ({ ...t, dir: rot(t.dir) })),
@@ -547,7 +549,8 @@ export class Engine {
       rs: pick.raw.rs,
       towers,
       feyn: PROC_FEYN[pick.procKey] ?? "",
-      parts: ev.particles.map((q) => ({ pdg: q.pdg, q: q.q, m: q.m, kind: q.kind, p: [q.p.x, q.p.y, q.p.z] as [number, number, number], E: q.E })),
+      parts: ev.particles.map((q) => ({ pdg: q.pdg, q: q.q, m: q.m, kind: q.kind, p: [q.p.x, q.p.y, q.p.z] as [number, number, number], E: q.E, v: [q.v.x, q.v.y, q.v.z] as [number, number, number] })),
+      tauL: ev.tauL,
       machine: this.acc.params.machine,
     };
     this.eventLog.unshift(rec);

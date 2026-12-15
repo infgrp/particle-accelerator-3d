@@ -22,7 +22,7 @@ interface CoreExports {
   out_ptr(): number;
   emit_ptr(): number;
   track_ptr(): number;
-  trace(px: number, py: number, pz: number, q: number, m: number, bsol: number, rsol: number, rstop: number, xstop: number, ironIn: number, ironOut: number, ds: number): number;
+  trace(px: number, py: number, pz: number, q: number, m: number, bsol: number, rsol: number, rstop: number, xstop: number, ironIn: number, ironOut: number, ds: number, x0: number, y0: number, z0: number): number;
 }
 
 let core: CoreExports | null = null;
@@ -88,8 +88,8 @@ self.onmessage = async (ev: MessageEvent) => {
     // 검출기 궤적: 여러 입자를 한 번에
     const res: Float32Array[] = [];
     for (const p of m.particles as number[][]) {
-      const [px, py, pz, q, mass, rstop, xstop] = p;
-      const n = c.trace(px, py, pz, q, mass, m.bsol, m.rsol, rstop, xstop, m.ironIn, m.ironOut, m.ds);
+      const [px, py, pz, q, mass, rstop, xstop, x0 = 0, y0 = 0, z0 = 0] = p;
+      const n = c.trace(px, py, pz, q, mass, m.bsol, m.rsol, rstop, xstop, m.ironIn, m.ironOut, m.ds, x0, y0, z0);
       res.push(new Float32Array(c.memory.buffer, c.track_ptr(), n * 4).slice());
     }
     (self as DedicatedWorkerGlobalScope).postMessage({ type: "trace", id: m.id, res }, res.map((r) => r.buffer));

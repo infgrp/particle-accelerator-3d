@@ -479,8 +479,10 @@ impl Core {
     pub fn trace(
         &mut self, px: f64, py: f64, pz: f64, q: f64, m: f64,
         bsol: f64, rsol: f64, rstop: f64, xstop: f64, iron_in: f64, iron_out: f64, ds: f64,
+        x0: f64, y0: f64, z0: f64,
     ) -> usize {
-        let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+        // (x0, y0, z0): 출발 꼭짓점 (충돌점 기준, 예: τ 붕괴 꼭짓점)
+        let (mut x, mut y, mut z) = (x0, y0, z0);
         let (mut qx, mut qy, mut qz) = (px, py, pz);
         let mut n = 0usize;
         let push = |tr: &mut Vec<f32>, n: &mut usize, x: f64, y: f64, z: f64, e: f64| {
@@ -701,8 +703,8 @@ pub extern "C" fn circumference() -> f64 {
 
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn trace(px: f64, py: f64, pz: f64, q: f64, m: f64, bsol: f64, rsol: f64, rstop: f64, xstop: f64, iron_in: f64, iron_out: f64, ds: f64) -> u32 {
-    core().trace(px, py, pz, q, m, bsol, rsol, rstop, xstop, iron_in, iron_out, ds) as u32
+pub extern "C" fn trace(px: f64, py: f64, pz: f64, q: f64, m: f64, bsol: f64, rsol: f64, rstop: f64, xstop: f64, iron_in: f64, iron_out: f64, ds: f64, x0: f64, y0: f64, z0: f64) -> u32 {
+    core().trace(px, py, pz, q, m, bsol, rsol, rstop, xstop, iron_in, iron_out, ds, x0, y0, z0) as u32
 }
 
 /// 네이티브 시험용

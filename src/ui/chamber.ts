@@ -250,7 +250,9 @@ export class CloudChamber {
         if (label) nLab++;
         else label = undefined;
       }
-      stack.push({ a: 0, b: 0, c: 0, da: d[0], db: d[1], dc: d[2], p: pm, m: q.m, q: q.q, t0: tv, pdg: q.pdg, maxPath: 50, depth: 0, label });
+      // 생성 꼭짓점 (τ 붕괴 생성물은 τ 가 날아간 만큼 떨어진 곳)
+      const v0 = toABC(q.v ?? [0, 0, 0]);
+      stack.push({ a: v0[0], b: v0[1], c: v0[2], da: d[0], db: d[1], dc: d[2], p: pm, m: q.m, q: q.q, t0: tv, pdg: q.pdg, maxPath: 50, depth: 0, label });
     }
     let guard = 0;
     while (stack.length && guard++ < 4000) this.track(stack.pop()!, stack);
