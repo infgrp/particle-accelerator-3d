@@ -51,7 +51,10 @@ export function extrude(profile: [number, number][], s0: number, s1: number, ds:
         b = i * m + j2,
         c = (i + 1) * m + j,
         d = (i + 1) * m + j2;
-      idx.push(a, c, b, b, c, d);
+      // 닫힌 단면(자석·관·케이블)은 밖에서 보는 물체이므로 겉면이 바깥을 향하게 감는다.
+      // 열린 단면(터널 벽·바닥)은 안에서 보므로 안쪽을 향한다.
+      if (closed) idx.push(a, b, c, b, d, c);
+      else idx.push(a, c, b, b, c, d);
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));

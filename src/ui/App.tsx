@@ -159,9 +159,9 @@ export function App() {
     f3.addBinding(eng, "autoCinematic", { label: "가까우면 멈춰 보기" });
     f3.addButton({ title: "지금 충돌 하나" }).on("click", () => eng.triggerEvent());
     const f4 = pane.addFolder({ title: "보기", expanded: false });
-    const look = { glow: 1, bloom: eng.world.bloom.strength, exposure: 1 };
+    const look = { glow: 1, bloom: eng.bloomBase, exposure: 1 };
     f4.addBinding(look, "glow", { label: "유리 빛 번짐", min: 0, max: 3, step: 0.05 }).on("change", (e) => (eng.machine.glassUniforms.uGlow.value = e.value));
-    f4.addBinding(look, "bloom", { label: "블룸", min: 0, max: 2, step: 0.05 }).on("change", (e) => (eng.world.bloom.strength = e.value));
+    f4.addBinding(look, "bloom", { label: "블룸", min: 0, max: 2, step: 0.05 }).on("change", (e) => (eng.bloomBase = e.value));
     f4.addBinding(look, "exposure", { label: "노출", min: 0.3, max: 2.5, step: 0.05 }).on("change", (e) => (eng.world.renderer.toneMappingExposure = e.value));
     f4.addBinding(eng, "showLabels", { label: "이름표" });
     f4.addBinding(eng, "srSparks", { label: "복사 광자 불꽃" });

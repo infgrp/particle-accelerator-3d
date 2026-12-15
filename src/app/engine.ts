@@ -86,6 +86,24 @@ export function zShape(rs: number, nNu = 3) {
   return f * (GZ / gam) ** 2;
 }
 
+/** 다발 타기 카메라: 다발 위치 sCam 에서 3.6 m 뒤.
+ *  동굴 벽(IP 에서 15 m)을 지나면 빔 축으로 내려오고, 나갈 때 다시 자석 위로 올라간다 */
+function ridePose(sCam: number, pos: THREE.Vector3, tgt: THREE.Vector3) {
+  const sc = sCam - 3.6;
+  const d = sc - S_IP;
+  const t = Math.min(1, Math.max(0, (Math.abs(d - CIRC * Math.round(d / CIRC)) - 14.6) / (10.5 - 14.6)));
+  const f = t * t * (3 - 2 * t);
+  // RF 공동 앞뒤의 도파관(빔 위로 천장까지 선 강철 상자)을 뚫지 않게, RF 구간에서는 바깥쪽으로 비켜 지나간다
+  let g = 0;
+  for (const r of S_RF) {
+    const e = Math.abs(sc - r);
+    const k = Math.min(1, Math.max(0, (e - 7) / (3.5 - 7)));
+    g = Math.max(g, k * k * (3 - 2 * k));
+  }
+  at(sc, (0.25 + 0.75 * g) * (1 - f), BEAM_Y + 1.15 * (1 - f), pos);
+  at(sCam + 5, 0, BEAM_Y, tgt);
+}
+
 export class Engine {
   world: World;
   machine: MachineScene;
@@ -100,6 +118,9 @@ export class Engine {
   eventLog: EventRecord[] = [];
   eventCount = 0;
   currentShot = "overview";
+  /** 사용자가 고른 블룸 세기 (다발을 탈 때는 이보다 약하게 쓴다) */
+  bloomBase = 0.7;
+  private bloomK = 1;
   shots: ShotDef[];
   labelsEl: HTMLElement;
   private labelEls: { el: HTMLElement; l: Label }[] = [];
@@ -276,6 +297,17 @@ export class Engine {
    * 검출기 동굴에 들어서면 빔 축 위로 내려가 다발 바로 뒤에서 정면을 본다.
    * 이때 동굴 안 빔관·깔때기와 붉은 끝뚜껑은 숨기고, 절개로 떼어 낸 쪽은 붙여 닫힌 원통 굴을 지난다.
    */
+  /** 확인용: 다발 타기 카메라를 궤도 거리 s 에 고정한다 (콘솔·헤드리스 점검) */
+  rideAt(s: number) {
+    this.currentShot = "ride";
+    this.world.cancelFlight();
+    this.world.follow = (camera, ctl) => {
+      ridePose(s, camera.position, ctl.target);
+      camera.fov = 70;
+      camera.updateProjectionMatrix();
+    };
+  }
+
   private startRide(dur: number) {
     const w = this.world;
     w.cancelFlight();
@@ -285,10 +317,6 @@ export class Engine {
       fov0 = cam.fov;
     const blendDur = Math.max(0.01, Math.min(dur, 1.8));
     const wrap = (d: number) => d - CIRC * Math.round(d / CIRC);
-    const smooth = (e0: number, e1: number, x: number) => {
-      const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-      return t * t * (3 - 2 * t);
-    };
     let sCam = NaN,
       lastRaw = 0,
       vS = 0,
@@ -310,11 +338,7 @@ export class Engine {
       if (this.acc.paused) vS = 0;
       sCam += vS * dt + wrap(raw - sCam) * (1 - Math.exp(-dt * 3));
       sCam = ((sCam % CIRC) + CIRC) % CIRC;
-      const sc = sCam - 3.6;
-      // 동굴 벽(IP 에서 15 m)을 지나면 빔 축으로 내려오고, 나갈 때 다시 자석 위로 올라간다
-      const f = smooth(14.6, 10.5, Math.abs(wrap(sc - S_IP)));
-      at(sc, 0.25 * (1 - f), BEAM_Y + 1.15 * (1 - f), pos);
-      at(sCam + 5, 0, BEAM_Y, tgt);
+      ridePose(sCam, pos, tgt);
       tb = Math.min(1, tb + dt / blendDur);
       if (tb < 1) {
         const e = tb < 0.5 ? 4 * tb * tb * tb : 1 - Math.pow(-2 * tb + 2, 3) / 2;
@@ -575,6 +599,9 @@ export class Engine {
     this.detector.cutFill.visible = riding;
     this.detector.endcaps.visible = !riding;
     this.detector.setRide(riding);
+    // 타고 가는 중에는 바로 앞 저온 용기 위에 비친 형광등이 블룸으로 부풀어 화면 가운데를 하얗게 가리므로 번짐을 줄인다
+    this.bloomK += ((riding ? 0.3 : 1) - this.bloomK) * (1 - Math.exp(-dt * 3));
+    W.bloom.strength = this.bloomBase * this.bloomK;
     for (const m of this.machine.cavernPipes) m.visible = !riding;
     this.updateLabels();
     W.render();
