@@ -37,7 +37,7 @@ export interface EventView {
   tauL: number[];
 }
 
-const KIND_COL: Record<EvParticle["kind"], number> = {
+export const KIND_COL: Record<EvParticle["kind"], number> = {
   e: 0x3dff8a,
   mu: 0xff3b3b,
   gamma: 0xffe36b,

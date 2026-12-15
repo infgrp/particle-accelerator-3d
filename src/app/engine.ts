@@ -6,6 +6,7 @@ import { BeamView } from "../scene/beam";
 import { Sparks, type SparkSpawn } from "../scene/sparks";
 import { DetectorView, IP, B_SOL, R_SOL, IRON_IN, IRON_OUT, buildEvent, trackCross, type EventView, type EvParticle } from "../scene/detector";
 import { QuantumView } from "../scene/quantum";
+import { VertexZoom } from "../scene/vertexZoom";
 import { Accelerator, defaultParams, type Params } from "../sim/accelerator";
 import { BEAM_Y, CIRC, MACHINES, S_IP, S_RF, project, type MachineId, L } from "../sim/geometry";
 
@@ -125,6 +126,8 @@ export class Engine {
   private bloomK = 1;
   shots: ShotDef[];
   labelsEl: HTMLElement;
+  /** τ 붕괴 꼭짓점 확대창 */
+  vzoom: VertexZoom;
   private labelEls: { el: HTMLElement; l: Label }[] = [];
   private last = performance.now();
   private evBusy = false;
@@ -144,6 +147,7 @@ export class Engine {
     this.quality = quality;
     this.world = new World(canvas, quality);
     this.labelsEl = labelsEl;
+    this.vzoom = new VertexZoom(document.body);
     this.machine = new MachineScene(this.world);
     this.sparks = new Sparks(this.world.renderer, this.world.scene);
     this.sparks.setIP(IP);
@@ -436,6 +440,7 @@ export class Engine {
     if (!pick) return;
     this.evBusy = true;
     this.detector.clear();
+    this.vzoom.setEvent(null);
     // 다발을 타고 가는 중에는 빔을 멈추지 않는다 (지나가며 충돌만 본다)
     const near = this.world.camera.position.distanceTo(IP) < 40 && this.currentShot !== "ride";
     if (near && this.autoCinematic) this.acc.paused = true;
@@ -507,7 +512,10 @@ export class Engine {
           return { pts, kind: p.kind, q: p.q, pt: Math.hypot(p.p.y, p.p.z), p: pm, beta: pm / Math.sqrt(pm * pm + p.m * p.m) };
         }),
       };
-      if (!pick.invisible) this.detector.show(ev);
+      if (!pick.invisible) {
+        this.detector.show(ev);
+        this.vzoom.setEvent(ev);
+      }
       this.record(pick, ev);
       this.resumeAt = this.clock + (near && this.autoCinematic ? 4.5 : 0.5);
     };
@@ -616,6 +624,9 @@ export class Engine {
     this.bloomK += ((riding ? 0.3 : 1) - this.bloomK) * (1 - Math.exp(-dt * 3));
     W.bloom.strength = this.bloomBase * this.bloomK;
     for (const m of this.machine.cavernPipes) m.visible = !riding;
+    // 충돌점 가까이에서 τ 사건을 보면 붕괴 꼭짓점 확대창 (타고 가는 중에는 숨김)
+    const ipD = cam.position.distanceTo(IP);
+    this.vzoom.update(cam, !riding && ipD < 20 && !!this.detector.current, this.detector.evTime, ipD);
     this.updateLabels();
     W.render();
   }

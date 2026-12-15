@@ -478,3 +478,11 @@ canvas.end {
 .chamber:not(.big) .chcap small {
   display: none;
 }
+
+/* τ 붕괴 꼭짓점 확대창 */
+.vzoom {
+  left: 16px;
+  top: 92px;
+  pointer-events: none;
+  border-color: rgba(255, 207, 107, 0.45);
+}
