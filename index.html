@@ -120,14 +120,17 @@ if(document.body)add();else document.addEventListener("DOMContentLoaded",add);
     var hid = 0;
     H.forEach(function (h) {
       var e = el(h);
-      if (h.off) { hid++; if (e && !e.hasAttribute("data-pk-off")) e.setAttribute("data-pk-off", ""); }
+      if (h.off && e) { hid++; if (!e.hasAttribute("data-pk-off")) e.setAttribute("data-pk-off", ""); }
       var r = h.off ? null : visible(e);
       if (!h.pill) mkPill(h);
       if (!r) { h.pill.style.display = "none"; return; }
       h.pill.style.display = "flex";
       // 오른쪽 위 모서리에 걸쳐 둔다 (제목을 가리지 않게). p:"l" 이면 왼쪽 위 (오른쪽 위에 원래 닫기 단추가 있을 때)
       var w = h.pill.offsetWidth || 56, x = h.c.p === "l" ? r.left + 10 : r.right - w - 10, y = r.top - 13;
-      if (y < 2) y = Math.max(2, r.top + 2);
+      if (y < 2) {   // 화면 맨 위에 붙은 패널: 오른쪽 옆에 자리가 있으면 옆에, 없으면 안쪽 위에
+        if (h.c.p !== "l" && r.right + w + 6 < innerWidth - 40) { x = r.right + 4; y = Math.max(2, r.top + (r.height - 24) / 2); }
+        else y = Math.max(2, r.top + 2);
+      }
       x = Math.min(Math.max(2, x), innerWidth - w - 2);
       h.pill.style.left = x + "px"; h.pill.style.top = y + "px";
     });
@@ -141,6 +144,7 @@ if(document.body)add();else document.addEventListener("DOMContentLoaded",add);
     all.onclick = function () { H.forEach(function (h) { setOff(h, anyOn); }); };
     menu.appendChild(all);
     H.forEach(function (h) {
+      if (!el(h)) return;   // 이 화면에 없는 패널은 메뉴에도 넣지 않는다
       var b = document.createElement("button"); b.textContent = (h.off ? "○ " : "● ") + h.c.n; if (h.off) b.className = "off";
       b.onclick = function () { setOff(h, !h.off); };
       menu.appendChild(b);
