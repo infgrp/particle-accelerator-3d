@@ -364,6 +364,16 @@ canvas.end {
   .brand span {
     display: none;
   }
+  .top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .top .brand {
+    flex: 1 1 100%;
+  }
+  .brand b {
+    font-size: 15px;
+  }
   .toast {
     max-width: calc(100vw - 24px);
   }
